@@ -1,5 +1,5 @@
 # indie:lang_version = 5
-# BUILD SMC-v8.5.4-EXNESS-CORE-2 (structure / FVG / liquidity / zones / HTF / panel; setups = SIGNALS file) · 2026-11-08 · source = SMC_Pattern/SMC_v8.5.4.txt (Pine v6, 4250 lines)
+# BUILD SMC-v8.5.4-EXNESS-CORE-7 (structure / FVG / liquidity / zones / HTF / panel; setups = SIGNALS file) · 2026-11-08 · source = SMC_Pattern/SMC_v8.5.4.txt (Pine v6, 4250 lines)
 # =============================================================================
 #  SMC / ICT SUITE v8.5.4  —  Exness Terminal (Indie) port
 #
@@ -339,7 +339,7 @@ def z_text(z: Zone) -> str:
 @param.int('zone_font', default=10, min=7, max=20, title='Zone / level text size')
 @param.str('cap_call', default='BOTTOM_RIGHT', options=['BOTTOM_RIGHT', 'TOP_RIGHT', 'BOTTOM_LEFT', 'TOP_LEFT'], title='Zone / level caption anchor (flip if text sits outside the box)')
 @param.float('lbl_off', default=0.30, min=0.0, step=0.05, title='Label offset x ATR')
-@param.int('ext_bars', default=12, min=0, max=200, title='Live zones / levels extend N bars right of the last bar')
+@param.int('ext_bars', default=1000, min=10, max=5000, title='Live zones / levels / FVG reach N bars to the right (Indie has no extend.right)')
 # --- 10 · Show
 @param.bool('d_struct', default=True, title='Structure: BOS/CHoCH/CISD labels + major H/L')
 @param.bool('d_pb', default=False, title='Structure: valid pullback PB✓')
@@ -364,8 +364,11 @@ def z_text(z: Zone) -> str:
 @param.bool('d_candle', default=False, title='Candle pattern tags (L0 debug)')
 @param.bool('d_panel', default=True, title='Info panel')
 @param.bool('d_legend', default=False, title='Legend')
-@param.str('dash_pos', default='Bottom right', options=['Bottom right', 'Top right', 'Bottom left', 'Top left'], title='Panel position')
+@param.str('dash_pos', default='Bottom right', options=['Bottom right', 'Top right', 'Bottom left', 'Top left', 'Custom X / Y'], title='Panel position (Custom = use Panel X / Panel Y below)')
 @param.float('dash_w', default=0.28, min=0.05, max=0.70, step=0.01, title='Panel width estimate (raise if cut off, lower to move right)')
+@param.float('dash_h', default=0.5, min=0.05, max=0.95, step=0.01, title='Panel height estimate for Bottom positions (raise if the lower rows are cut off)')
+@param.float('dash_x', default=0.70, min=0.0, max=0.98, step=0.01, title='Panel X for Custom: left edge (0 = chart left, 1 = chart right)')
+@param.float('dash_y', default=0.45, min=0.0, max=0.98, step=0.01, title='Panel Y for Custom: top edge (0 = chart top, 1 = chart bottom)')
 @param.int('dash_font', default=11, min=7, max=18, title='Panel font size')
 # --- 11/13/15 · Setups (toggle)
 # --- 12 · Setup filters
@@ -401,6 +404,9 @@ class Main(MainContext):
         self.tf_sec = 300.0
         self.prec = 2
         self.t_now = 0.0
+        self.t_far = 0.0
+        self.hi_px = math.nan
+        self.lo_px2 = math.nan
         # ---- Ctx
         self.fvgs: list[Fvg] = []
         self.fvg_bx: list[Rectangle] = []
@@ -758,7 +764,7 @@ class Main(MainContext):
         self.dst_s = 0.0
         self.dst_e = 0.0
         # ---- panel
-        self.dash = Table(position=RelativePosition(va.BOTTOM, ha.LEFT, 0.97, 0.70), bg_color=color.rgba(19, 23, 34, 0.92), text_color=color.rgba(220, 224, 232, 1.0), frame_color=color.rgba(90, 96, 110, 1.0), grid_color=color.rgba(50, 55, 68, 1.0))
+        self.dash = Table(position=RelativePosition(va.TOP, ha.LEFT, 0.03, 0.70), bg_color=color.rgba(19, 23, 34, 0.92), text_color=color.rgba(220, 224, 232, 1.0), frame_color=color.rgba(90, 96, 110, 1.0), grid_color=color.rgba(50, 55, 68, 1.0))
         self.lgd = Table(position=RelativePosition(va.TOP, ha.LEFT, 0.03, 0.55), bg_color=color.rgba(19, 23, 34, 0.92), text_color=color.rgba(220, 224, 232, 1.0), frame_color=color.rgba(90, 96, 110, 1.0), grid_color=color.rgba(50, 55, 68, 1.0))
         self.last_refresh = -1
         self.eng_bi = 0
@@ -766,7 +772,14 @@ class Main(MainContext):
         self.has_l = False
         self.has_s = False
         self.bg_col = color.TRANSPARENT
-        self.live = False
+        self.live = True     # draw on closed bars as objects change (realtime ticks are rolled back by Indie)
+        self.n_dr = 0
+        self.rp_i = -1
+        self.rp_full = True
+        self.dirty = False
+        self.panel_bi = -9
+        self.p_rows = 0
+        self.first_paint = False
         self.start_ts = -1.0
         self.start_str = '#'
         self.n_done = 0
@@ -778,7 +791,7 @@ class Main(MainContext):
         self.bs_t = ''
 
     # =========================================================================
-    def calc(self, start_date, dbg_stop, atr_len, swing_len, max_labels, max_lines, min_gap, lbl_mode, sym_kind, disp_gate, cisd_sweep, fvg_mode, max_fvg, show_pd, show_pw, sweep_qual, idm_sweep, max_levels, max_zones, sr_trade, ob_hp_only, tl_anchor, htf_mode, htf_manual, gate, gate_trend, ltf_pb, c_look, arm_bars, entry_confirm, pd_gate, hpd, ssn_on, ssn_fx, ssn_lvl, fill_t, box_t, line_t, filled, lbl_font, zone_font, cap_call, lbl_off, ext_bars, d_struct, d_pb, d_weak_bos, d_cisd_all, d_fvg, d_fvg_mit, d_liq, d_liq_evt, d_liq_all, d_ob_diag, d_ob, d_brk, d_kl, d_sr, d_rcb, d_rjb, d_qm, d_htf, d_htf_evt, d_bg, d_candle, d_panel, d_legend, dash_pos, dash_w, dash_font, grade_ap, grade_a):
+    def calc(self, start_date, dbg_stop, atr_len, swing_len, max_labels, max_lines, min_gap, lbl_mode, sym_kind, disp_gate, cisd_sweep, fvg_mode, max_fvg, show_pd, show_pw, sweep_qual, idm_sweep, max_levels, max_zones, sr_trade, ob_hp_only, tl_anchor, htf_mode, htf_manual, gate, gate_trend, ltf_pb, c_look, arm_bars, entry_confirm, pd_gate, hpd, ssn_on, ssn_fx, ssn_lvl, fill_t, box_t, line_t, filled, lbl_font, zone_font, cap_call, lbl_off, ext_bars, d_struct, d_pb, d_weak_bos, d_cisd_all, d_fvg, d_fvg_mit, d_liq, d_liq_evt, d_liq_all, d_ob_diag, d_ob, d_brk, d_kl, d_sr, d_rcb, d_rjb, d_qm, d_htf, d_htf_evt, d_bg, d_candle, d_panel, d_legend, dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a):
         # fixed (former inputs, Pine defaults) — kept off the input list: Indie timed out with 192 inputs
         pin_mult = 2.0
         pin_ratio = 0.55
@@ -830,6 +843,7 @@ class Main(MainContext):
         ret_bars = 12
         m74_bars = 20
         atr_s = Atr.new(atr_len)
+        self.n_dr = 0
         self.box_t = box_t
         self.line_t = line_t
         self.lf = lbl_font
@@ -839,7 +853,7 @@ class Main(MainContext):
         self.tf_sec = float(self.time_frame.to_seconds())
         if not self.is_closed_bar:
             if self.is_last_bar:
-                self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
+                self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
             return plot.Background(self.bg_col)
         bi = self.bar_index
         if start_date != self.start_str:
@@ -852,7 +866,7 @@ class Main(MainContext):
             self.eng_bi = bi
             self.eng_close = self.close[0]
             if self.is_last_bar:
-                self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
+                self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
             return plot.Background(color.TRANSPARENT)
         if bi < 2 * swing_len + 4 or isnan(atr_s[0]) or atr_s[0] <= 0:
             return plot.Background(color.TRANSPARENT)
@@ -869,6 +883,7 @@ class Main(MainContext):
         l1 = self.low[1]
         c1 = self.close[1]
         self.t_now = t
+        self.t_far = t + float(ext_bars) * self.tf_sec
         tier_all = lbl_mode == 'All events'
         tier_key = lbl_mode != 'Signals only'
         crypto = sym_kind == 'Crypto / stocks'
@@ -1035,7 +1050,7 @@ class Main(MainContext):
             self.eng_bi = bi
             self.eng_close = c
             if self.is_last_bar:
-                self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
+                self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
             return plot.Background(color.TRANSPARENT)
         # L2 strength (event-driven)
         bos_evt = self.st_bull_bos or self.st_bear_bos
@@ -1085,7 +1100,7 @@ class Main(MainContext):
             self.eng_bi = bi
             self.eng_close = c
             if self.is_last_bar:
-                self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
+                self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
             return plot.Background(color.TRANSPARENT)
         # L5 HTF
         self.f_htf(new_htf, h_o1, h_h1, h_l1, h_c1, h_o2, h_h2, h_l2, h_c2, h_ph, h_pl, h_h3, h_l3, sweep_val, manip_wick, rej_w)
@@ -1346,18 +1361,24 @@ class Main(MainContext):
                 self.ev_line(max(self.cisd_up_ref_bar, bi - 30), self.cisd_up_ref, ca(self.c_bear, 40), line_style.DOTTED, max_lines, t)
             if self.st_cisd_bull and not isnan(self.cisd_dn_ref):
                 self.ev_line(max(self.cisd_dn_ref_bar, bi - 30), self.cisd_dn_ref, ca(self.c_bull, 40), line_style.DOTTED, max_lines, t)
-            if not isnan(self.major_high):
+            if (not isnan(self.major_high)) and self.major_high != self.hi_px:
+                self.hi_px = self.major_high
                 self.hi_line.point_a = AbsolutePosition(self.bt(self.major_high_idx), self.major_high)
-                self.hi_line.point_b = AbsolutePosition(t, self.major_high)
+                self.hi_line.point_b = AbsolutePosition(self.t_far, self.major_high)
                 self.hi_line.color = ca(self.c_bear, 50)
                 self.hi_line.line_style = line_style.DASHED
                 self.hi_on = True
-            if not isnan(self.major_low):
+                if self.live and self.ok_d():
+                    self.chart.draw(self.hi_line)
+            if (not isnan(self.major_low)) and self.major_low != self.lo_px2:
+                self.lo_px2 = self.major_low
                 self.lo_line.point_a = AbsolutePosition(self.bt(self.major_low_idx), self.major_low)
-                self.lo_line.point_b = AbsolutePosition(t, self.major_low)
+                self.lo_line.point_b = AbsolutePosition(self.t_far, self.major_low)
                 self.lo_line.color = ca(self.c_bull, 50)
                 self.lo_line.line_style = line_style.DASHED
                 self.lo_on = True
+                if self.live and self.ok_d():
+                    self.chart.draw(self.lo_line)
         # HTF candle O/H/L/C levels
         if d_htf and new_htf and not isnan(h_c1):
             self.htf_lines(h_o1, h_h1, h_l1, h_c1, c_look, t)
@@ -1371,7 +1392,7 @@ class Main(MainContext):
         self.eng_bi = bi
         self.eng_close = c
         if self.is_last_bar:
-            self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
+            self.live_draw(ext_bars, d_panel, d_legend, dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min, ret_bars, m74_bars)
         return plot.Background(self.bg_col)
 
     # =========================================================================
@@ -1540,30 +1561,30 @@ class Main(MainContext):
                             rx.point_b = AbsolutePosition(self.t_now, g.bottom)
                             rx.bg_color = ca(self.c_inv, 92)
                             rx.line_color = color.TRANSPARENT
-                            if self.live:
+                            if self.live and self.ok_d():
                                 self.chart.draw(rx)
                         else:
-                            if self.live:
+                            if self.live and self.ok_e():
                                 self.chart.erase(rx)
                             g.has_bx = False
             if g.mitigated and bi - g.mit_idx > fvg_age:
                 if g.has_bx:
-                    if self.live:
+                    if self.live and self.ok_e():
                         self.chart.erase(self.fvg_bx[i])
                 self.fvgs.pop(i)
                 self.fvg_bx.pop(i)
         while len(self.fvgs) > max_fvg:
             if self.fvgs[0].has_bx:
-                if self.live:
+                if self.live and self.ok_e():
                     self.chart.erase(self.fvg_bx[0])
             self.fvgs.pop(0)
             self.fvg_bx.pop(0)
 
     def fvg_push(self, g: Fvg) -> None:
         col = self.c_bull if g.is_bull else self.c_bear
-        rx = Rectangle(AbsolutePosition(self.bt(g.idx), g.top), AbsolutePosition(self.t_now, g.bottom), line_color=color.TRANSPARENT, bg_color=ca(col, self.box_t))
+        rx = Rectangle(AbsolutePosition(self.bt(g.idx), g.top), AbsolutePosition(self.t_far, g.bottom), line_color=color.TRANSPARENT, bg_color=ca(col, self.box_t))
         if g.has_bx:
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(rx)
         self.fvgs.append(g)
         self.fvg_bx.append(rx)
@@ -1893,15 +1914,15 @@ class Main(MainContext):
             ln.point_b = AbsolutePosition(self.t_now, L.price)
             ln.line_style = line_style.DOTTED if res == 'SWEEP' else line_style.SOLID
             ln.color = ca(self.lvl_color(L) if res == 'SWEEP' else self.c_neut, min(self.line_t + 30, 100))
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(ln)
 
     def lv_del(self, i: int) -> None:
         if self.lv[i].has_ln:
-            if self.live:
+            if self.live and self.ok_e():
                 self.chart.erase(self.lv_ln[i])
         if self.lv[i].has_lb:
-            if self.live:
+            if self.live and self.ok_e():
                 self.chart.erase(self.lv_lb[i])
         self.lv.pop(i)
         self.lv_ln.pop(i)
@@ -1917,19 +1938,19 @@ class Main(MainContext):
             ln.line_width = 2
             ln.line_style = line_style.DASHED
             ln.color = ca(col, self.line_t)
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(ln)
         if L.has_lb:
             lb = self.lv_lb[i]
             lb.text = lvl_text(L)
             lb.text_color = col
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(lb)
         elif draw_on:
             lb2 = LabelAbs(lvl_text(L), AbsolutePosition(self.bt(lbl_idx), L.price), font_size=self.zf, text_color=col, bg_color=color.TRANSPARENT, callout_position=self.cap_cp)
             self.lv_lb[i] = lb2
             L.has_lb = True
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(lb2)
 
     def add_level(self, aV: float, price: float, idx: int, is_high: bool, kind: str, ext: bool, draw_on: bool, eq_tol: float) -> bool:
@@ -1951,9 +1972,9 @@ class Main(MainContext):
                     break
         if not merged:
             L2 = Liq(price, idx, is_high, kind, ext, 1, bi, 0, False, False, '', math.nan, draw_on, False)
-            ln = LineSegment(AbsolutePosition(self.bt(idx), price), AbsolutePosition(self.t_now, price), color=ca(self.lvl_color(L2), self.line_t), line_style=line_style.DOTTED, line_width=1)
+            ln = LineSegment(AbsolutePosition(self.bt(idx), price), AbsolutePosition(self.t_far, price), color=ca(self.lvl_color(L2), self.line_t), line_style=line_style.DOTTED, line_width=1)
             if draw_on:
-                if self.live:
+                if self.live and self.ok_d():
                     self.chart.draw(ln)
             self.lv.append(L2)
             self.lv_ln.append(ln)
@@ -2118,7 +2139,7 @@ class Main(MainContext):
         rx.line_color = ca(self.c_inv if z.sweep_req else c, 80 if z.broken else 40)
         rx.line_width = 3 if z.kl >= 4 else (2 if z.kl == 3 else 1)
         rx.line_style = line_style.DASHED if (weak_z or z.kind == 'BRK' or z.flipped) else line_style.SOLID
-        if self.live:
+        if self.live and self.ok_d():
             self.chart.draw(rx)
         cp = self.z_cap[i]
         cp.text = z_text(z)
@@ -2126,7 +2147,7 @@ class Main(MainContext):
         cp.text_color = color.WHITE
         cp.font_size = self.zf
         cp.callout_position = self.cap_cp
-        if self.live:
+        if self.live and self.ok_d():
             self.chart.draw(cp)
 
     def z_show(self, i: int) -> None:
@@ -2134,15 +2155,15 @@ class Main(MainContext):
         z = self.zones[i]
         z.has_bx = True
         self.z_bx[i].point_a = AbsolutePosition(self.bt(z.idx), z.top)
-        self.z_bx[i].point_b = AbsolutePosition(self.t_now, z.bottom)
+        self.z_bx[i].point_b = AbsolutePosition(self.t_far, z.bottom)
         self.z_style(i)
 
     def z_hide(self, i: int) -> None:
         z = self.zones[i]
         if z.has_bx:
-            if self.live:
+            if self.live and self.ok_e():
                 self.chart.erase(self.z_bx[i])
-            if self.live:
+            if self.live and self.ok_e():
                 self.chart.erase(self.z_cap[i])
         z.has_bx = False
 
@@ -2167,7 +2188,7 @@ class Main(MainContext):
                 if (not zx.broken) and zx.kind == kind and zx.bull == bull and zx.top >= zbm and zx.bottom <= zt:
                     return i
         self.zones.append(new_zone(kind, bull, zt, zbm, idx, self.bar_index))
-        self.z_bx.append(Rectangle(AbsolutePosition(self.bt(idx), zt), AbsolutePosition(self.t_now, zbm)))
+        self.z_bx.append(Rectangle(AbsolutePosition(self.bt(idx), zt), AbsolutePosition(self.t_far, zbm)))
         self.z_cap.append(LabelAbs('', AbsolutePosition(self.bt(idx), zt), font_size=self.zf, text_color=color.WHITE, bg_color=color.TRANSPARENT, callout_position=self.cap_cp))
         k = len(self.zones) - 1
         if draw_on:
@@ -2676,13 +2697,13 @@ class Main(MainContext):
         bgc = ca(col, fill_t) if filled else color.TRANSPARENT
         tc = self.c_txt if filled else col
         lb = LabelAbs(txt, AbsolutePosition(t, y), font_size=self.lf, text_color=tc, bg_color=bgc, callout_position=callout_position.TOP_RIGHT if is_up else callout_position.BOTTOM_RIGHT)
-        if self.live:
+        if self.live and self.ok_d():
             self.chart.draw(lb)
         self.lab_seq += 1
         self.labs.append(lb)
         self.lab_ids.append(self.lab_seq)
         while len(self.labs) > mx:
-            if self.live:
+            if self.live and self.ok_e():
                 self.chart.erase(self.labs[0])
             self.labs.pop(0)
             self.lab_ids.pop(0)
@@ -2691,22 +2712,22 @@ class Main(MainContext):
     def ev_line(self, xa: int, y: float, col: Color, sty: line_style, mx: int, t: float) -> None:
         st2 = line_style.DOTTED if xa < self.bar_index - 495 else sty
         ln = LineSegment(AbsolutePosition(self.bt(xa), y), AbsolutePosition(t, y), color=col, line_style=st2, line_width=1)
-        if self.live:
+        if self.live and self.ok_d():
             self.chart.draw(ln)
         self.lns.append(ln)
         while len(self.lns) > mx:
-            if self.live:
+            if self.live and self.ok_e():
                 self.chart.erase(self.lns[0])
             self.lns.pop(0)
 
     def htf_lines(self, o1: float, h1: float, l1: float, c1: float, c_look: int, t: float) -> None:
         cc = ca(self.c_htf, self.line_t)
-        t2 = t + self.tf_sec
+        t2 = self.t_far
         lvls: list[float] = [h1, l1, o1, c1]
         for q in range(4):
             sty = line_style.SOLID if q < 2 else (line_style.DOTTED if q == 2 else line_style.DASHED)
             ln = LineSegment(AbsolutePosition(t, lvls[q]), AbsolutePosition(t2, lvls[q]), color=cc, line_style=sty, line_width=1)
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(ln)
             self.h_lns.append(ln)
             self.h_ext.append(True)
@@ -2717,10 +2738,10 @@ class Main(MainContext):
                     self.h_ext[i] = False
                     old = self.h_lns[i]
                     old.point_b = AbsolutePosition(t, old.point_a.price)
-                    if self.live:
+                    if self.live and self.ok_d():
                         self.chart.draw(old)
         while len(self.h_lns) > c_look * 4:
-            if self.live:
+            if self.live and self.ok_e():
                 self.chart.erase(self.h_lns[0])
             self.h_lns.pop(0)
             self.h_ext.pop(0)
@@ -2729,11 +2750,11 @@ class Main(MainContext):
         if sup_valid:
             x1 = self.tl_sx1
             self.tl_sup_ln.point_a = AbsolutePosition(self.bt(x1), self.tl_sy1)
-            self.tl_sup_ln.point_b = AbsolutePosition(t, tl_s)
+            self.tl_sup_ln.point_b = AbsolutePosition(self.t_far, tl_s + slope_s * (self.t_far - t) / self.tf_sec)
             self.tl_sup_ln.color = ca(self.c_bull, 30)
             self.tl_sup_ln.line_style = line_style.SOLID
             self.tl_sup_ln.line_width = 2
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(self.tl_sup_ln)
             self.tl_sup_on = True
             self.tl_sup_ext = True
@@ -2742,17 +2763,18 @@ class Main(MainContext):
             self.tl_sup_k = slope_s
         elif self.tl_sup_on and self.tl_s_broken and self.tl_sup_ext:
             self.tl_sup_ext = False
+            self.tl_sup_ln.point_b = AbsolutePosition(self.tl_sup_t, self.tl_sup_p)
             self.tl_sup_ln.color = ca(self.c_inv, 60)
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(self.tl_sup_ln)
         if res_valid:
             x2 = self.tl_rx1
             self.tl_res_ln.point_a = AbsolutePosition(self.bt(x2), self.tl_ry1)
-            self.tl_res_ln.point_b = AbsolutePosition(t, tl_r)
+            self.tl_res_ln.point_b = AbsolutePosition(self.t_far, tl_r + slope_r * (self.t_far - t) / self.tf_sec)
             self.tl_res_ln.color = ca(self.c_bear, 30)
             self.tl_res_ln.line_style = line_style.SOLID
             self.tl_res_ln.line_width = 2
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(self.tl_res_ln)
             self.tl_res_on = True
             self.tl_res_ext = True
@@ -2761,106 +2783,58 @@ class Main(MainContext):
             self.tl_res_k = slope_r
         elif self.tl_res_on and self.tl_r_broken and self.tl_res_ext:
             self.tl_res_ext = False
+            self.tl_res_ln.point_b = AbsolutePosition(self.tl_res_t, self.tl_res_p)
             self.tl_res_ln.color = ca(self.c_inv, 60)
-            if self.live:
+            if self.live and self.ok_d():
                 self.chart.draw(self.tl_res_ln)
 
     # =========================================================================
     # last bar: extend live objects to the right (Pine extend.right) + panel
     # =========================================================================
-    def render_all(self) -> None:
-        # history was computed without drawing (Indie execution-time budget); draw the surviving objects once
-        for i in range(len(self.zones)):
-            if self.zones[i].has_bx:
-                self.chart.draw(self.z_bx[i])
-                self.chart.draw(self.z_cap[i])
-        for j in range(len(self.lv)):
-            if self.lv[j].has_ln:
-                self.chart.draw(self.lv_ln[j])
-            if self.lv[j].has_lb:
-                self.chart.draw(self.lv_lb[j])
-        for k in range(len(self.fvgs)):
-            if self.fvgs[k].has_bx:
-                self.chart.draw(self.fvg_bx[k])
-        for lb in self.labs:
-            self.chart.draw(lb)
-        for ln in self.lns:
-            self.chart.draw(ln)
-        for tl in self.trade_lns:
-            self.chart.draw(tl)
-        for hl in self.h_lns:
-            self.chart.draw(hl)
-        if self.tl_sup_on:
-            self.chart.draw(self.tl_sup_ln)
-        if self.tl_res_on:
-            self.chart.draw(self.tl_res_ln)
+    def ok_d(self) -> bool:
+        # Exness allows 100 drawing changes per bar update (safety cap; normal closed bars change < 30)
+        if self.n_dr >= 85:
+            self.dirty = True
+            return False
+        self.n_dr += 1
+        return True
 
-    def live_draw(self, ext_bars: int, d_panel: bool, d_legend: bool, dash_pos: str, dash_w: float, dash_font: int, grade_ap: int, grade_a: int, pd_deep: float, entry_confirm: str, kl_min: int, ret_bars: int, m74_bars: int) -> None:
-        if not self.live:
-            self.live = True
-            self.render_all()
-        if self.bar_index != self.last_refresh:
-            self.last_refresh = self.bar_index
-            te = self.time[0] + float(ext_bars) * self.tf_sec
-            if self.hi_on:
-                if self.live:
-                    self.chart.draw(self.hi_line)
-            if self.lo_on:
-                if self.live:
-                    self.chart.draw(self.lo_line)
-            for i in range(len(self.zones)):
-                z = self.zones[i]
-                if z.has_bx and not z.broken:
-                    self.z_bx[i].point_b = AbsolutePosition(te, z.bottom)
-                    if self.live:
-                        self.chart.draw(self.z_bx[i])
-            for j in range(len(self.lv)):
-                L = self.lv[j]
-                if L.has_ln and not L.done:
-                    self.lv_ln[j].point_b = AbsolutePosition(te, L.price)
-                    if self.live:
-                        self.chart.draw(self.lv_ln[j])
-            for k in range(len(self.fvgs)):
-                g = self.fvgs[k]
-                if g.has_bx and not g.mitigated:
-                    self.fvg_bx[k].point_b = AbsolutePosition(te, g.bottom)
-                    if self.live:
-                        self.chart.draw(self.fvg_bx[k])
-            for q in range(len(self.h_lns)):
-                if self.h_ext[q]:
-                    hl = self.h_lns[q]
-                    hl.point_b = AbsolutePosition(te, hl.point_a.price)
-                    if self.live:
-                        self.chart.draw(hl)
-            if self.tl_sup_on and self.tl_sup_ext and self.tf_sec > 0:
-                nb = (te - self.tl_sup_t) / self.tf_sec
-                self.tl_sup_ln.point_b = AbsolutePosition(te, self.tl_sup_p + self.tl_sup_k * nb)
-                if self.live:
-                    self.chart.draw(self.tl_sup_ln)
-            if self.tl_res_on and self.tl_res_ext and self.tf_sec > 0:
-                nb2 = (te - self.tl_res_t) / self.tf_sec
-                self.tl_res_ln.point_b = AbsolutePosition(te, self.tl_res_p + self.tl_res_k * nb2)
-                if self.live:
-                    self.chart.draw(self.tl_res_ln)
+    def ok_e(self) -> bool:
+        # erases / panel keep the last headroom (hard stop 97)
+        if self.n_dr >= 95:
+            return False
+        self.n_dr += 1
+        return True
+
+    def live_draw(self, ext_bars: int, d_panel: bool, d_legend: bool, dash_pos: str, dash_w: float, dash_h: float, dash_x: float, dash_y: float, dash_font: int, grade_ap: int, grade_a: int, pd_deep: float, entry_confirm: str, kl_min: int, ret_bars: int, m74_bars: int) -> None:
         if d_panel:
-            self.draw_panel(dash_pos, dash_w, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min)
+            self.draw_panel(dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a, pd_deep, entry_confirm, kl_min)
         if d_legend:
             self.draw_legend(dash_font)
 
     def prow(self, k: str, v: str, tc: Color) -> None:
+        self.p_rows += 1
         self.dash.append(TableRow([TableCell(k, text_color=self.c_txt, bg_color=ca(self.c_neut, 60)), TableCell(v, text_color=tc)]))
 
     def prow_bg(self, k: str, v: str, tc: Color, bg: Color) -> None:
+        self.p_rows += 1
         self.dash.append(TableRow([TableCell(k, text_color=self.c_txt, bg_color=ca(self.c_neut, 60)), TableCell(v, text_color=tc, bg_color=bg)]))
 
-    def draw_panel(self, dash_pos: str, dash_w: float, dash_font: int, grade_ap: int, grade_a: int, pd_deep: float, entry_confirm: str, kl_min: int) -> None:
+    def draw_panel(self, dash_pos: str, dash_w: float, dash_h: float, dash_x: float, dash_y: float, dash_font: int, grade_ap: int, grade_a: int, pd_deep: float, entry_confirm: str, kl_min: int) -> None:
         tb = self.dash
         tb.clear()
+        self.p_rows = 0
         tb.font_size = dash_font
         is_right = dash_pos == 'Bottom right' or dash_pos == 'Top right'
         is_bottom = dash_pos == 'Bottom right' or dash_pos == 'Bottom left'
         xr = max(0.0, 0.995 - dash_w) if is_right else 0.06
-        tb.position = RelativePosition(va.BOTTOM if is_bottom else va.TOP, ha.LEFT, 0.97 if is_bottom else 0.03, xr)
+        # Exness pins a table by its TOP-LEFT corner whatever the anchor says (va.BOTTOM / ha.RIGHT push it off-chart),
+        # so every position is computed as a top-left point: bottom = 0.97 - height estimate, right = 0.995 - width estimate
+        ytop = max(0.03, 0.97 - dash_h) if is_bottom else (0.03 if is_right else 0.08)
+        if dash_pos == 'Custom X / Y':
+            xr = dash_x
+            ytop = dash_y
+        tb.position = RelativePosition(va.TOP, ha.LEFT, ytop, xr)
         fg = color.WHITE
         c = self.eng_close
         prec = self.prec
@@ -2951,6 +2925,7 @@ class Main(MainContext):
                 lq_in = (not isnan(lq)) and ((lq > wz.top) if w_l else (lq < wz.bottom))
                 w_txt = ('LONG · ' if w_l else 'SHORT · ') + wz.kind + ('▲ ' if w_l else '▼ ') + px(wz.bottom, prec) + '–' + px(wz.top, prec) + (((' · sweep SSL ' if w_l else ' · sweep BSL ') + px(lq, prec) + ' first') if lq_in else '') + ' · ' + entry_confirm
         self.prow('Watch', w_txt, fg)
+        self.n_dr += 2 * self.p_rows + 1
         self.chart.draw(tb)
 
     def draw_legend(self, dash_font: int) -> None:
@@ -2966,4 +2941,5 @@ class Main(MainContext):
         tb.append(TableRow([TableCell('▮ FVG', text_color=self.c_bull, bg_color=ca(self.c_bull, 85)), TableCell('fair value gap · deleted when mitigated', text_color=fg)]))
         tb.append(TableRow([TableCell('┈┈ ╌╌', text_color=self.c_pool, bg_color=ca(self.c_pool, 85)), TableCell('dotted = BSL/SSL · thick dashed orange = POOL/EQH/EQL · grey = PDH/PDL', text_color=fg)]))
         tb.append(TableRow([TableCell('━ entry ╌ SL ╌ TP', text_color=self.c_htf, bg_color=ca(self.c_htf, 85)), TableCell('blue entry · red SL · green TP1/TP2/TP3 · HTF candle H/L/O/C blue', text_color=fg)]))
+        self.n_dr += 17
         self.chart.draw(tb)
