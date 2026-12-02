@@ -4,7 +4,7 @@ Source: `SMC_v8.5.4.txt` (Pine v6, 4250 লাইন)। পুরো কোড 
 
 | ফাইল | কী আঁকে | আকার |
 |---|---|---|
-| `SMC_v8.5.4_EXNESS_CORE.py` | Structure (BOS/CHoCH/CISD, major H/L), FVG, liquidity line (BSL/SSL/POOL/PDH/PDL/PWH/PWL/SESH/SESL), zone (OB/BRK/RCB/QM/RJB/KL…), HTF tint + candle line, M64 trendline, মূল panel (ডান-উপরে) | 2969 লাইন · 138KB |
+| `SMC_v8.5.4_EXNESS_CORE.py` | Structure (BOS/CHoCH/CISD, major H/L), FVG, liquidity line (BSL/SSL/POOL/PDH/PDL/PWH/PWL/SESH/SESL), zone (OB/BRK/RCB/QM/RJB/KL…), **ICT Unicorn**, HTF tint + candle line, M64 trendline, মূল panel (ডান-উপরে) | 150KB |
 | `SMC_v8.5.4_EXNESS_SIGNALS.py` | Setup signal M01…M74 (`▲ M08 A9 · 2.4R`), ⏳ RETRACE / M74 limit, ✖ SL, entry/SL/TP1-3 line, signal panel (বাম-উপরে) | 3179 লাইন · 152KB |
 
 SIGNALS-এর ভেতরে পুরো engine (L0–L7) চলে, কারণ score/gate/TP-র জন্য zone, liquidity, HTF সব লাগে। শুধু আঁকাটা বাদ।
@@ -13,14 +13,30 @@ SIGNALS-এর ভেতরে পুরো engine (L0–L7) চলে, কা�
 1. Exness Terminal → chart → **Indicators → Code editor (Indie)** → নতুন indicator → `CORE.py`-র সব লেখা paste → Save / Add to chart।
 2. আবার নতুন indicator → `SIGNALS.py` paste → Add to chart।
 3. **দুটোতে "Calculate from date" আর engine setting একই রাখুন** (swing length, FVG mode, HTF pairing, gate ইত্যাদি) — নাহলে দুই engine আলাদা structure দেখবে।
-4. Line 2-এর `BUILD` stamp দেখে বুঝবেন editor-এ কোন version: `EXNESS-CORE-7`, `EXNESS-SIGNALS-6`।
+4. Line 2-এর `BUILD` stamp দেখে বুঝবেন editor-এ কোন version: `EXNESS-CORE-10`, `EXNESS-SIGNALS-7`।
 
 ## Panel (dashboard) দেখা না গেলে
 - Exness table-কে সবসময় তার **উপরের-বাম কোণা** দিয়ে বসায় (va.BOTTOM / ha.RIGHT মানে না) — তাই আগের version-এ নিচের panel chart-এর বাইরে চলে যেত, শুধু প্রথম row দেখা যেত। এখন সব position উপরের-বাম কোণা দিয়ে হিসাব হয়।
 - Default: CORE = **Bottom right**, SIGNALS = **Top left**।
 - **Panel position** = Bottom right / Top right / Bottom left / Top left / **Custom X / Y**।
 - Custom-এ **Panel X** (0 = বাম, 1 = ডান) আর **Panel Y** (0 = উপর, 1 = নিচ) দিয়ে panel-এর উপরের-বাম কোণা যেখানে খুশি বসান (যেমন X 0.40, Y 0.10)।
-- Panel ডানে কেটে গেলে **Panel width estimate** বাড়ান। "Bottom …" নিলে নিচের row কাটা গেলে **Panel height estimate** বাড়ান (CORE 16 row ≈ 0.50, SIGNALS ≈ 0.32)।
+- Panel ডানে কেটে গেলে **Panel width estimate** বাড়ান। "Bottom …" নিলে নিচের row কাটা গেলে **Panel height estimate** বাড়ান (CORE 18 row ≈ 0.54, SIGNALS ≈ 0.32)।
+
+## ICT Unicorn Model (CORE-9 zone · CORE-10 signal)
+- **Bullish (BUY):** bearish OB → তারপর গুরুত্বপূর্ণ low / liquidity sweep → candle **close** OB-র উপরে → OB হয় bullish Breaker (BRK▲) → সেই উপরের move-এ তৈরি bullish FVG → **Unicorn = Breaker ∩ FVG** (শুধু মিলে যাওয়া অংশ)।
+- **Bearish (SELL):** উল্টো — bullish OB, high sweep, close OB-র নিচে, BRK▼, bearish FVG, overlap।
+- নতুন হিসাব কিছু নেই — আগের OB→BRK, sweep (POOL / PDH-PDL / PWH-PWL / SESH-SESL / IDM qualified), FVG engine-ই ব্যবহার। Sweep OB তৈরি হওয়ার **পরে** আর break-এর সর্বোচ্চ **N bar আগে** হতে হবে (setting **ICT Unicorn: liquidity sweep at most N bars…**, default 30)। FVG-র মাঝের candle = sweep bar থেকে break-এর পরের bar পর্যন্ত।
+- Chart: সোনালি box `UNICORN▲ / UNICORN▼` (শুধু overlap অংশ, ডানে টানা) → price ঢুকলে `tapped` → close উল্টো দিকে বের হলে ধূসর `✖` (box সেখানে কাটা)। সর্বোচ্চ 12টা।
+- Panel-এ নতুন row **Unicorn**: সর্বশেষ জীবিত zone (দিক · দাম · fresh/tapped · কত bar আগে)।
+- বন্ধ করতে: **ICT Unicorn zones** = off — তখন CORE হুবহু CORE-8-এর মতো আঁকে (mock-এ মিলিয়ে দেখা)।
+- **Signal (CORE-10, CORE-এ — SIGNALS ফাইল 153KB, সীমার কাছে):** জীবিত Unicorn zone-এ price ফিরে এলে
+  - Entry (**ICT Unicorn entry**): `Close confirm` (default) = zone ছুঁয়ে দিক-মতো candle, close CE (50%)-এর ওপারে → entry = close। `Limit @ CE (50%)` = CE ছুঁলেই entry = CE।
+  - SL = sweep থেকে breaker close পর্যন্ত leg-এর low (BUY) / high (SELL) ± 0.1 ATR।
+  - TP1 = 1R, TP2 = 2R, TP3 = 3R — উল্টো দিকের liquidity 2R-এর বেশি দূরে থাকলে TP3 = সেই liquidity।
+  - HTF gate (আগের `HTF bias gate` + PD gate): STRICT = বন্ধ, WARN = ধূসর label + ⚠।
+  - এক zone-এ একবার, এক bar-এ একটা। Label `▲ UNICORN BUY · 3R` / `▼ UNICORN SELL`, entry (নীল) / SL (লাল) / TP (সবুজ) line 30 bar লম্বা, শেষ 5টা trade থাকে।
+  - Panel row **Unicorn trade**: entry · SL · TP1/2/3 · অবস্থা (open / TP1 ✔ running / TP3 ✔ / ✖ SL / TP1 ✔ then SL)। একই bar-এ SL আর TP দুটো ছুঁলে SL ধরা হয় (সাবধানী)।
+  - শুধু signal বন্ধ: **ICT Unicorn: BUY / SELL signal** = off।
 
 ## "exceeded the limit 100 of drawing changes per bar update" (CORE-6 / SIGNALS-5-এ ঠিক করা)
 - Indie-র নিয়ম (docs): realtime-এ প্রতি tick-এ chart bar-এর শুরুর অবস্থায় **rollback** হয় — tick-এ আঁকা জিনিস পরের tick-এ মুছে যায়; শুধু **closed bar**-এ আঁকা জিনিস থাকে। আগের version-গুলো সব object শেষ bar-এ / tick-এ একসাথে আঁকত → 100-এর বেশি।

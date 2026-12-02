@@ -1,5 +1,5 @@
 # indie:lang_version = 5
-# BUILD SMC-v8.5.4-EXNESS-CORE-7 (structure / FVG / liquidity / zones / HTF / panel; setups = SIGNALS file) · 2026-11-08 · source = SMC_Pattern/SMC_v8.5.4.txt (Pine v6, 4250 lines)
+# BUILD SMC-v8.5.4-EXNESS-CORE-10 (structure / FVG / liquidity / zones / HTF / panel; setups = SIGNALS file) · 2026-11-08 · source = SMC_Pattern/SMC_v8.5.4.txt (Pine v6, 4250 lines)
 # =============================================================================
 #  SMC / ICT SUITE v8.5.4  —  Exness Terminal (Indie) port
 #
@@ -7,7 +7,7 @@
 #   L0 candle anatomy · L1 structure (BOS / CHoCH / weak / internal / CISD / pullback)
 #   L2 FVG engine + move strength · L3 liquidity (BSL/SSL/EQH/EQL/PDH/PDL/PWH/PWL/SESH/SESL,
 #   sweep / run / pend, POOL) · L4 zones (SR/KL, OB T1/T1b/T2/G2, BRK, RCB, QM, RJB, PROP,
-#   IDM✓, ★★, ⚠SWEEP REQ) · L5 HTF (own HTF candles from chart bars, bias, HTF FVG, HTF PD)
+#   IDM✓, ★★, ⚠SWEEP REQ, ICT Unicorn = breaker ∩ FVG) · L5 HTF (own HTF candles from chart bars, bias, HTF FVG, HTF PD)
 #   L6 setups M01 M02 M05 M08 M09 M10 M15 M33 M36 M37 M39 M40 M41 M42 M45 M46 M51 M54
 #      M58 M62 M64 M68 M69 M70 M72 M73 M74 · POI tap → confirm machine · rank pick
 #   L7 trade engine (f_stop / f_sig / f_conf / path check / R-14 LIQ TP / identity /
@@ -248,6 +248,30 @@ class Sig:
     tgt: str
 
 
+@dataclass
+class Uni:
+    top: float
+    bottom: float
+    bull: bool
+    idx: int
+    born: int
+    tapped: bool
+    dead: bool
+    dead_at: int
+    ext: float
+    sig: bool
+
+
+@dataclass
+class UniP:
+    top: float
+    bottom: float
+    bull: bool
+    sw: int
+    brk: int
+    ext: float
+
+
 def new_zs() -> ZS:
     return ZS('', 0, False, False, False, False, 0, False, False, False, math.nan, math.nan, False, 0, 0.0, False, 0)
 
@@ -314,6 +338,9 @@ def z_text(z: Zone) -> str:
 @param.bool('sr_trade', default=False, title='Count UNSCORED pivot wick zones as tradable zones')
 @param.bool('ob_hp_only', default=False, title='OB: high-probability (liquidity hunt) only')
 @param.str('tl_anchor', default='Wick', options=['Wick', 'Body'], title='Trendline anchor')
+@param.int('uni_win', default=30, min=3, max=200, title='ICT Unicorn: liquidity sweep at most N bars before the breaker close')
+@param.bool('uni_sig', default=True, title='ICT Unicorn: BUY / SELL signal on zone retest (entry / SL / TP lines)')
+@param.str('uni_entry', default='Close confirm', options=['Close confirm', 'Limit @ CE (50%)'], title='ICT Unicorn entry')
 # --- 7 · HTF (L5)
 @param.str('htf_mode', default='Conservative', options=['Conservative', 'Aggressive', 'Manual'], title='HTF pairing (5m->1h, 15m->4h / aggressive 5m->30m)')
 @param.str('htf_manual', default='60', options=['15', '30', '60', '120', '240', 'D', 'W'], title='Manual HTF')
@@ -358,6 +385,7 @@ def z_text(z: Zone) -> str:
 @param.bool('d_rcb', default=True, title='Reclaimed')
 @param.bool('d_rjb', default=True, title='Rejection')
 @param.bool('d_qm', default=True, title='QM')
+@param.bool('d_uni', default=True, title='ICT Unicorn zones (breaker ∩ FVG) + panel row')
 @param.bool('d_htf', default=True, title='HTF candle levels')
 @param.bool('d_htf_evt', default=True, title='HTF sweep / manip events')
 @param.bool('d_bg', default=True, title='HTF bias tint')
@@ -365,8 +393,8 @@ def z_text(z: Zone) -> str:
 @param.bool('d_panel', default=True, title='Info panel')
 @param.bool('d_legend', default=False, title='Legend')
 @param.str('dash_pos', default='Bottom right', options=['Bottom right', 'Top right', 'Bottom left', 'Top left', 'Custom X / Y'], title='Panel position (Custom = use Panel X / Panel Y below)')
-@param.float('dash_w', default=0.28, min=0.05, max=0.70, step=0.01, title='Panel width estimate (raise if cut off, lower to move right)')
-@param.float('dash_h', default=0.5, min=0.05, max=0.95, step=0.01, title='Panel height estimate for Bottom positions (raise if the lower rows are cut off)')
+@param.float('dash_w', default=0.25, min=0.05, max=0.70, step=0.01, title='Panel width estimate (raise if cut off, lower to move right)')
+@param.float('dash_h', default=0.54, min=0.05, max=0.95, step=0.01, title='Panel height estimate for Bottom positions (raise if the lower rows are cut off)')
 @param.float('dash_x', default=0.70, min=0.0, max=0.98, step=0.01, title='Panel X for Custom: left edge (0 = chart left, 1 = chart right)')
 @param.float('dash_y', default=0.45, min=0.0, max=0.98, step=0.01, title='Panel Y for Custom: top edge (0 = chart top, 1 = chart bottom)')
 @param.int('dash_font', default=11, min=7, max=18, title='Panel font size')
@@ -416,6 +444,25 @@ class Main(MainContext):
         self.zones: list[Zone] = []
         self.z_bx: list[Rectangle] = []
         self.z_cap: list[LabelAbs] = []
+        # ---- ICT Unicorn (breaker ∩ FVG)
+        self.c_uni = color.rgba(255, 215, 0, 1.0)
+        self.uni_on = True
+        self.uni_win = 30
+        self.uni_p: list[UniP] = []
+        self.unis: list[Uni] = []
+        self.uni_bx: list[Rectangle] = []
+        self.uni_lb: list[LabelAbs] = []
+        self.uni_sig_on = True
+        self.ut_side = 0
+        self.ut_open = False
+        self.ut_bar = NA_I
+        self.ut_e = math.nan
+        self.ut_sl = math.nan
+        self.ut_tp1 = math.nan
+        self.ut_tp2 = math.nan
+        self.ut_tp3 = math.nan
+        self.ut_best = 0
+        self.ut_state = ''
         self.cur_high = math.nan
         self.prev_high = math.nan
         self.cur_high_idx = 0
@@ -791,7 +838,7 @@ class Main(MainContext):
         self.bs_t = ''
 
     # =========================================================================
-    def calc(self, start_date, dbg_stop, atr_len, swing_len, max_labels, max_lines, min_gap, lbl_mode, sym_kind, disp_gate, cisd_sweep, fvg_mode, max_fvg, show_pd, show_pw, sweep_qual, idm_sweep, max_levels, max_zones, sr_trade, ob_hp_only, tl_anchor, htf_mode, htf_manual, gate, gate_trend, ltf_pb, c_look, arm_bars, entry_confirm, pd_gate, hpd, ssn_on, ssn_fx, ssn_lvl, fill_t, box_t, line_t, filled, lbl_font, zone_font, cap_call, lbl_off, ext_bars, d_struct, d_pb, d_weak_bos, d_cisd_all, d_fvg, d_fvg_mit, d_liq, d_liq_evt, d_liq_all, d_ob_diag, d_ob, d_brk, d_kl, d_sr, d_rcb, d_rjb, d_qm, d_htf, d_htf_evt, d_bg, d_candle, d_panel, d_legend, dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a):
+    def calc(self, start_date, dbg_stop, atr_len, swing_len, max_labels, max_lines, min_gap, lbl_mode, sym_kind, disp_gate, cisd_sweep, fvg_mode, max_fvg, show_pd, show_pw, sweep_qual, idm_sweep, max_levels, max_zones, sr_trade, ob_hp_only, tl_anchor, uni_win, uni_sig, uni_entry, htf_mode, htf_manual, gate, gate_trend, ltf_pb, c_look, arm_bars, entry_confirm, pd_gate, hpd, ssn_on, ssn_fx, ssn_lvl, fill_t, box_t, line_t, filled, lbl_font, zone_font, cap_call, lbl_off, ext_bars, d_struct, d_pb, d_weak_bos, d_cisd_all, d_fvg, d_fvg_mit, d_liq, d_liq_evt, d_liq_all, d_ob_diag, d_ob, d_brk, d_kl, d_sr, d_rcb, d_rjb, d_qm, d_uni, d_htf, d_htf_evt, d_bg, d_candle, d_panel, d_legend, dash_pos, dash_w, dash_h, dash_x, dash_y, dash_font, grade_ap, grade_a):
         # fixed (former inputs, Pine defaults) — kept off the input list: Indie timed out with 192 inputs
         pin_mult = 2.0
         pin_ratio = 0.55
@@ -844,6 +891,9 @@ class Main(MainContext):
         m74_bars = 20
         atr_s = Atr.new(atr_len)
         self.n_dr = 0
+        self.uni_on = d_uni
+        self.uni_win = uni_win
+        self.uni_sig_on = d_uni and uni_sig
         self.box_t = box_t
         self.line_t = line_t
         self.lf = lbl_font
@@ -1096,6 +1146,8 @@ class Main(MainContext):
         self.f_liq(atr, sw_h, sw_l, ext_hi, ext_lo, n_day, n_week, d_liq, swing_len, eq_tol, near_zone, touch_tol, run_close, run_body, fail_bars, touch_cd, ext_lb, sweep_ext_ok, max_levels)
         # L4 zones
         self.f_zones(atr, sw_h, sw_l, swing_len, zone_max_h, sweep_win, rjb_wick, rjb_bars, qm_bars, kl_left, kl_min, sr_trade, ob_hp_only, rcb_fib, rjb_pend, prop_win, prop_imp, touch_cd, max_zones, zone_age, d_sr, d_kl, d_ob, d_brk, d_rcb, d_rjb, d_qm)
+        if d_uni:
+            self.f_uni()
         if dbg <= 2:
             self.eng_bi = bi
             self.eng_close = c
@@ -1132,6 +1184,8 @@ class Main(MainContext):
                 self.ft_gate_up = 0
             if not self.ft_in_premium:
                 self.ft_gate_dn = 0
+        if d_uni and uni_sig:
+            self.f_uni_sig(atr, uni_entry, filled, fill_t, max_labels, lbl_off, t)
         # E-3 context-qualified internal sweep
         if idm_sweep and self.ft_swept_low and (not self.ft_swept_low_q) and self.ft_zb.kind != '' and (not self.ft_zb.pend) and self.ft_htf_bias == 'BULL' and self.ft_in_discount:
             self.ft_swept_low_q = True
@@ -2435,6 +2489,8 @@ class Main(MainContext):
                         self.z_reset(z)
                         changed = True
                         self.ft_evt_dn = 'BRK▼'
+                        if self.uni_on:
+                            self.uni_arm(z, False)
                         if (not on_brk) and z.has_bx:
                             self.z_hide(i)
                     else:
@@ -2495,6 +2551,8 @@ class Main(MainContext):
                         self.z_reset(z)
                         changed = True
                         self.ft_evt_up = 'BRK▲'
+                        if self.uni_on:
+                            self.uni_arm(z, True)
                         if (not on_brk) and z.has_bx:
                             self.z_hide(i)
                     else:
@@ -2573,6 +2631,200 @@ class Main(MainContext):
                     break
         while len(self.zones) > max_zones * 2:
             self.z_del(0)
+
+    # =========================================================================
+    # ICT Unicorn Model: breaker (OB broken by a close, after a qualified sweep) ∩ FVG of the displacement
+    # =========================================================================
+    def uni_arm(self, z: Zone, bull: bool) -> None:
+        # bull: bearish OB closed above after a sell-side sweep · bear: bullish OB closed below after a buy-side sweep
+        bi = self.bar_index
+        sw = self.swept_low_bar if bull else self.swept_high_bar
+        if sw >= z.idx and bi - sw <= self.uni_win:
+            n = min(bi - sw + 1, 500)
+            self.uni_p.append(UniP(z.top, z.bottom, bull, sw, bi, self.ll_n(n, 0) if bull else self.hh_n(n, 0)))
+
+    def uni_cap(self, u: Uni) -> str:
+        return ('UNICORN▲' if u.bull else 'UNICORN▼') + (' tapped' if u.tapped else '') + (' ✖' if u.dead else '')
+
+    def uni_add(self, u: Uni) -> None:
+        col = self.c_uni
+        rx = Rectangle(AbsolutePosition(self.bt(u.idx), u.top), AbsolutePosition(self.t_far, u.bottom), line_color=ca(col, 20), bg_color=ca(col, max(self.box_t - 15, 0)))
+        rx.line_width = 2
+        lb = LabelAbs(self.uni_cap(u), AbsolutePosition(self.bt(u.idx), u.top), font_size=self.zf, text_color=col, bg_color=color.TRANSPARENT, callout_position=self.cap_cp)
+        if self.live and self.ok_d():
+            self.chart.draw(rx)
+        if self.live and self.ok_d():
+            self.chart.draw(lb)
+        self.unis.append(u)
+        self.uni_bx.append(rx)
+        self.uni_lb.append(lb)
+
+    def uni_del(self, i: int) -> None:
+        if self.live and self.ok_e():
+            self.chart.erase(self.uni_bx[i])
+        if self.live and self.ok_e():
+            self.chart.erase(self.uni_lb[i])
+        self.unis.pop(i)
+        self.uni_bx.pop(i)
+        self.uni_lb.pop(i)
+
+    def f_uni(self) -> None:
+        bi = self.bar_index
+        h = self.high[0]
+        l = self.low[0]
+        c = self.close[0]
+        # FVG of the displacement leg: middle candle from the sweep bar to the bar after the break
+        # (the break candle's own FVG is known one bar later) -> keep the breaker armed 2 bars
+        for k in range(len(self.uni_p) - 1, -1, -1):
+            q = self.uni_p[k]
+            b_h = 0.0
+            b_t = math.nan
+            b_b = math.nan
+            b_i = 0
+            for g in self.fvgs:
+                if g.is_bull != q.bull or g.idx < q.sw or g.idx > q.brk + 1:
+                    continue
+                ot = min(q.top, g.top)
+                ob = max(q.bottom, g.bottom)
+                if ot - ob > b_h:
+                    b_h = ot - ob
+                    b_t = ot
+                    b_b = ob
+                    b_i = g.idx
+            if b_h > 0.0:
+                self.uni_add(Uni(b_t, b_b, q.bull, b_i, bi, False, False, 0, q.ext, False))
+                self.uni_p.pop(k)
+            elif bi - q.brk >= 2:
+                self.uni_p.pop(k)
+        for i in range(len(self.unis) - 1, -1, -1):
+            u = self.unis[i]
+            if u.dead:
+                if bi - u.dead_at > 50:
+                    self.uni_del(i)
+                continue
+            if u.born >= bi:
+                continue
+            if (u.bull and c < u.bottom) or ((not u.bull) and c > u.top):
+                u.dead = True
+                u.dead_at = bi
+                rx = self.uni_bx[i]
+                rx.point_b = AbsolutePosition(self.t_now, u.bottom)
+                rx.bg_color = ca(self.c_inv, 90)
+                rx.line_color = ca(self.c_inv, 60)
+                rx.line_style = line_style.DASHED
+                lb = self.uni_lb[i]
+                lb.text = self.uni_cap(u)
+                lb.text_color = self.c_inv
+                if self.live and self.ok_d():
+                    self.chart.draw(rx)
+                if self.live and self.ok_d():
+                    self.chart.draw(lb)
+            elif (not u.tapped) and ((u.bull and l <= u.top) or ((not u.bull) and h >= u.bottom)):
+                u.tapped = True
+                lb2 = self.uni_lb[i]
+                lb2.text = self.uni_cap(u)
+                if self.live and self.ok_d():
+                    self.chart.draw(lb2)
+        while len(self.unis) > 12:
+            self.uni_del(0)
+
+    def f_uni_sig(self, aV: float, mode: str, filled: bool, fill_t: int, mx: int, lbl_off: float, t: float) -> None:
+        bi = self.bar_index
+        o = self.open[0]
+        h = self.high[0]
+        l = self.low[0]
+        c = self.close[0]
+        # open trade: SL first (conservative), then TP1..TP3
+        if self.ut_open and bi > self.ut_bar:
+            lg = self.ut_side == 1
+            if (lg and l <= self.ut_sl) or ((not lg) and h >= self.ut_sl):
+                self.ut_open = False
+                self.ut_state = '✖ SL' if self.ut_best == 0 else ('TP' + str(self.ut_best) + ' ✔ then SL')
+            else:
+                tps: list[float] = [self.ut_tp1, self.ut_tp2, self.ut_tp3]
+                while self.ut_best < 3 and ((lg and h >= tps[self.ut_best]) or ((not lg) and l <= tps[self.ut_best])):
+                    self.ut_best += 1
+                if self.ut_best == 3:
+                    self.ut_open = False
+                    self.ut_state = 'TP3 ✔'
+                elif self.ut_best > 0:
+                    self.ut_state = 'TP' + str(self.ut_best) + ' ✔ running'
+        for i in range(len(self.unis) - 1, -1, -1):
+            u = self.unis[i]
+            if u.dead or u.sig or u.born >= bi or bi - u.born > 100:
+                continue
+            ce = (u.top + u.bottom) * 0.5
+            ent = math.nan
+            if u.bull:
+                if mode == 'Close confirm':
+                    if l <= u.top and c > o and c >= ce:
+                        ent = c
+                elif l <= ce:
+                    ent = min(o, ce)
+            else:
+                if mode == 'Close confirm':
+                    if h >= u.bottom and c < o and c <= ce:
+                        ent = c
+                elif h >= ce:
+                    ent = max(o, ce)
+            if isnan(ent):
+                continue
+            g = self.ft_gate_up if u.bull else self.ft_gate_dn
+            if g == 0:
+                continue
+            sl = u.ext - aV * 0.1 if u.bull else u.ext + aV * 0.1
+            risk = (ent - sl) if u.bull else (sl - ent)
+            u.sig = True
+            if risk <= 0:
+                continue
+            dd = 1.0 if u.bull else -1.0
+            tp3 = ent + dd * 3.0 * risk
+            lq = self.nearest_liq(u.bull, ent)
+            if (not isnan(lq)) and abs(lq - ent) > 2.0 * risk:
+                tp3 = lq
+            self.ut_side = 1 if u.bull else -1
+            self.ut_open = True
+            self.ut_bar = bi
+            self.ut_e = ent
+            self.ut_sl = sl
+            self.ut_tp1 = ent + dd * risk
+            self.ut_tp2 = ent + dd * 2.0 * risk
+            self.ut_tp3 = tp3
+            self.ut_best = 0
+            self.ut_state = 'open'
+            col = (self.c_bull if u.bull else self.c_bear) if g == 2 else self.c_inv
+            txt = ('▲ UNICORN BUY' if u.bull else '▼ UNICORN SELL') + (' ⚠' if g == 1 else '') + ' · ' + f1(abs(tp3 - ent) / risk) + 'R'
+            y = l - aV * lbl_off * 3.0 if u.bull else h + aV * lbl_off * 3.0
+            self.add_label(u.bull, y, txt, col, filled, fill_t, mx, t)
+            self.uni_lines(t, ent, sl, self.ut_tp1, self.ut_tp2, tp3)
+            break
+
+    def uni_lines(self, t: float, ent: float, sl: float, tp1: float, tp2: float, tp3: float) -> None:
+        t2 = t + 30.0 * self.tf_sec
+        ys: list[float] = [ent, sl, tp1, tp2, tp3]
+        for q in range(5):
+            col = self.c_htf if q == 0 else (self.c_bear if q == 1 else self.c_bull)
+            sty = line_style.SOLID if q == 0 else (line_style.DASHED if q < 4 else line_style.DOTTED)
+            ln = LineSegment(AbsolutePosition(t, ys[q]), AbsolutePosition(t2, ys[q]), color=ca(col, 20), line_style=sty, line_width=1)
+            if self.live and self.ok_d():
+                self.chart.draw(ln)
+            self.trade_lns.append(ln)
+        while len(self.trade_lns) > 25:
+            if self.live and self.ok_e():
+                self.chart.erase(self.trade_lns[0])
+            self.trade_lns.pop(0)
+
+    def ut_txt(self, prec: int) -> str:
+        if self.ut_side == 0:
+            return '—'
+        return ('BUY' if self.ut_side == 1 else 'SELL') + ' @ ' + px(self.ut_e, prec) + ' · SL ' + px(self.ut_sl, prec) + ' · TP ' + px(self.ut_tp1, prec) + ' / ' + px(self.ut_tp2, prec) + ' / ' + px(self.ut_tp3, prec) + ' · ' + self.ut_state + ' · ' + str(self.eng_bi - self.ut_bar) + 'b ago'
+
+    def uni_txt(self, prec: int) -> str:
+        for i in range(len(self.unis) - 1, -1, -1):
+            u = self.unis[i]
+            if not u.dead:
+                return ('BULL ' if u.bull else 'BEAR ') + px(u.bottom, prec) + '–' + px(u.top, prec) + (' · tapped' if u.tapped else ' · fresh') + ' · ' + str(self.eng_bi - u.born) + 'b ago'
+        return '—'
 
     # =========================================================================
     # L5 HTF
@@ -2829,8 +3081,8 @@ class Main(MainContext):
         is_bottom = dash_pos == 'Bottom right' or dash_pos == 'Bottom left'
         xr = max(0.0, 0.995 - dash_w) if is_right else 0.06
         # Exness pins a table by its TOP-LEFT corner whatever the anchor says (va.BOTTOM / ha.RIGHT push it off-chart),
-        # so every position is computed as a top-left point: bottom = 0.97 - height estimate, right = 0.995 - width estimate
-        ytop = max(0.03, 0.97 - dash_h) if is_bottom else (0.03 if is_right else 0.08)
+        # so every position is computed as a top-left point: bottom = 0.99 - height estimate, right = 0.995 - width estimate
+        ytop = max(0.01, 0.99 - dash_h) if is_bottom else (0.03 if is_right else 0.08)
         if dash_pos == 'Custom X / Y':
             xr = dash_x
             ytop = dash_y
@@ -2924,6 +3176,10 @@ class Main(MainContext):
                 lq = self.nearest_liq(not w_l, c)
                 lq_in = (not isnan(lq)) and ((lq > wz.top) if w_l else (lq < wz.bottom))
                 w_txt = ('LONG · ' if w_l else 'SHORT · ') + wz.kind + ('▲ ' if w_l else '▼ ') + px(wz.bottom, prec) + '–' + px(wz.top, prec) + (((' · sweep SSL ' if w_l else ' · sweep BSL ') + px(lq, prec) + ' first') if lq_in else '') + ' · ' + entry_confirm
+        if self.uni_on:
+            self.prow('Unicorn', self.uni_txt(prec), self.c_uni)
+        if self.uni_sig_on:
+            self.prow('Unicorn trade', self.ut_txt(prec), self.c_uni)
         self.prow('Watch', w_txt, fg)
         self.n_dr += 2 * self.p_rows + 1
         self.chart.draw(tb)

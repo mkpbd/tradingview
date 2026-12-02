@@ -1,5 +1,5 @@
 # indie:lang_version = 5
-# BUILD SMC-v8.5.4-EXNESS-SIGNALS-6 (setups M01..M74 + trade engine; structure/zones drawn by the CORE file) · 2026-11-30 · source = SMC_Pattern/SMC_v8.5.4.txt (Pine v6, 4250 lines)
+# BUILD SMC-v8.5.4-EXNESS-SIGNALS-7 (setups M01..M74 + trade engine; structure/zones drawn by the CORE file) · 2026-11-30 · source = SMC_Pattern/SMC_v8.5.4.txt (Pine v6, 4250 lines)
 # =============================================================================
 #  SMC / ICT SUITE v8.5.4  —  Exness Terminal (Indie) port
 #
@@ -3141,8 +3141,8 @@ class Main(MainContext):
         is_bottom = dash_pos == 'Bottom right' or dash_pos == 'Bottom left'
         xr = max(0.0, 0.995 - dash_w) if is_right else 0.06
         # Exness pins a table by its TOP-LEFT corner whatever the anchor says (va.BOTTOM / ha.RIGHT push it off-chart),
-        # so every position is computed as a top-left point: bottom = 0.97 - height estimate, right = 0.995 - width estimate
-        ytop = max(0.03, 0.97 - dash_h) if is_bottom else (0.03 if is_right else 0.08)
+        # so every position is computed as a top-left point: bottom = 0.99 - height estimate, right = 0.995 - width estimate
+        ytop = max(0.01, 0.99 - dash_h) if is_bottom else (0.03 if is_right else 0.08)
         if dash_pos == 'Custom X / Y':
             xr = dash_x
             ytop = dash_y
