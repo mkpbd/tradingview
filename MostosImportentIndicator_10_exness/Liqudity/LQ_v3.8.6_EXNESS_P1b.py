@@ -681,7 +681,13 @@ class Main(MainContext):
         for _u in range(2):
             self.nx_ln.append(LineSegment(AbsolutePosition(0.0, 0.0), AbsolutePosition(0.0, 0.0)))
             self.nx_lb.append(LabelAbs('', AbsolutePosition(0.0, 0.0)))
+        # zone captions: FIXED pool reused every update (new labels + erase of stale refs
+        # piled up one caption per bar after Indie realtime rollback -> 'RERERE...')
         self.zlb: list[LabelAbs] = []
+        self.zlb_on: list[bool] = []
+        for _z in range(44):
+            self.zlb.append(LabelAbs('', AbsolutePosition(0.0, 0.0)))
+            self.zlb_on.append(False)
         self.d_nb_score = 0
         self.d_ns_score = 0
         self.d_nb_fresh = False
@@ -2869,16 +2875,24 @@ class Main(MainContext):
 
     def draw_extras(self, t: float, c: float, atr: float, prec: int, tf_sec: float, zone_tests: int, show_poi: bool, show_next: bool, next_back: int, show_tl: bool) -> None:
         # zone captions (Indie rectangles carry no text)
-        for zl in self.zlb:
-            self.chart.erase(zl)
-        self.zlb.clear()
+        zi = 0
         for z in self.zones:
             cap = self.zone_caption(z, zone_tests)
-            if cap != '':
+            if cap != '' and zi < len(self.zlb):
                 col = self.c_bear if z.is_supply else self.c_bull
-                zlab = LabelAbs(cap, AbsolutePosition(t, z.top if z.is_supply else z.bot), font_size=self.lf - 1, text_color=col, bg_color=self.cap_bg)
+                zlab = self.zlb[zi]
+                zlab.text = cap
+                zlab.position = AbsolutePosition(t, z.top if z.is_supply else z.bot)
+                zlab.font_size = self.lf - 1
+                zlab.text_color = col
+                zlab.bg_color = self.cap_bg
                 self.chart.draw(zlab)
-                self.zlb.append(zlab)
+                self.zlb_on[zi] = True
+                zi += 1
+        for k in range(zi, len(self.zlb)):
+            if self.zlb_on[k]:
+                self.chart.erase(self.zlb[k])
+                self.zlb_on[k] = False
         # HTF FVG POI boxes
         for side in range(2):
             ptop = self.d_hpb_top if side == 0 else self.d_hps_top

@@ -5,6 +5,7 @@ Source: `SMC_v8.5.4.txt` (Pine v6, 4250 লাইন)। পুরো কোড 
 | ফাইল | কী আঁকে | আকার |
 |---|---|---|
 | `SMC_v8.5.4_EXNESS_CORE.py` | Structure (BOS/CHoCH/CISD, major H/L), FVG, liquidity line (BSL/SSL/POOL/PDH/PDL/PWH/PWL/SESH/SESL), zone (OB/BRK/RCB/QM/RJB/KL…), **ICT Unicorn**, HTF tint + candle line, M64 trendline, মূল panel (ডান-উপরে) | 150KB |
+| `SMC_v8.5.5_EXNESS_CORE.py` (**নতুন**, CORE-11) | v8.5.4 CORE-এর সব + **ICT Unicorn পুরো model chart-এ আঁকা** (নিচে দেখুন)। CORE-10-এর বদলে এটা লাগান — দুটো একসাথে নয় | 153KB |
 | `SMC_v8.5.4_EXNESS_SIGNALS.py` | Setup signal M01…M74 (`▲ M08 A9 · 2.4R`), ⏳ RETRACE / M74 limit, ✖ SL, entry/SL/TP1-3 line, signal panel (বাম-উপরে) | 3179 লাইন · 152KB |
 
 SIGNALS-এর ভেতরে পুরো engine (L0–L7) চলে, কারণ score/gate/TP-র জন্য zone, liquidity, HTF সব লাগে। শুধু আঁকাটা বাদ।
@@ -13,7 +14,7 @@ SIGNALS-এর ভেতরে পুরো engine (L0–L7) চলে, কা�
 1. Exness Terminal → chart → **Indicators → Code editor (Indie)** → নতুন indicator → `CORE.py`-র সব লেখা paste → Save / Add to chart।
 2. আবার নতুন indicator → `SIGNALS.py` paste → Add to chart।
 3. **দুটোতে "Calculate from date" আর engine setting একই রাখুন** (swing length, FVG mode, HTF pairing, gate ইত্যাদি) — নাহলে দুই engine আলাদা structure দেখবে।
-4. Line 2-এর `BUILD` stamp দেখে বুঝবেন editor-এ কোন version: `EXNESS-CORE-10`, `EXNESS-SIGNALS-7`।
+4. Line 2-এর `BUILD` stamp দেখে বুঝবেন editor-এ কোন version: `EXNESS-CORE-10` (v8.5.4) / `v8.5.5-EXNESS-CORE-11` (নতুন), `EXNESS-SIGNALS-7`।
 
 ## Panel (dashboard) দেখা না গেলে
 - Exness table-কে সবসময় তার **উপরের-বাম কোণা** দিয়ে বসায় (va.BOTTOM / ha.RIGHT মানে না) — তাই আগের version-এ নিচের panel chart-এর বাইরে চলে যেত, শুধু প্রথম row দেখা যেত। এখন সব position উপরের-বাম কোণা দিয়ে হিসাব হয়।
@@ -29,6 +30,15 @@ SIGNALS-এর ভেতরে পুরো engine (L0–L7) চলে, কা�
 - Chart: সোনালি box `UNICORN▲ / UNICORN▼` (শুধু overlap অংশ, ডানে টানা) → price ঢুকলে `tapped` → close উল্টো দিকে বের হলে ধূসর `✖` (box সেখানে কাটা)। সর্বোচ্চ 12টা।
 - Panel-এ নতুন row **Unicorn**: সর্বশেষ জীবিত zone (দিক · দাম · fresh/tapped · কত bar আগে)।
 - বন্ধ করতে: **ICT Unicorn zones** = off — তখন CORE হুবহু CORE-8-এর মতো আঁকে (mock-এ মিলিয়ে দেখা)।
+- **পুরো model আঁকা (v8.5.5 / CORE-11):** প্রতিটা Unicorn-এ সোনালি overlap box-এর সাথে আরও ৫টা জিনিস —
+  1. `✕ SSL` (BUY) / `✕ BSL` (SELL) — যে low/high sweep হয়েছে সেই bar-এ, leg-এর সর্বনিম্ন low / সর্বোচ্চ high-এ (এটাই SL-এর ভিত্তি)।
+  2. **Breaker box** (dashed, হালকা সোনালি) — আসল OB, তার bar থেকে যে candle close করে ভেঙেছে সেই bar পর্যন্ত।
+  3. **FVG box** (dotted, সবুজ BUY / লাল SELL) — displacement-এর FVG, ৩ candle জুড়ে থেকে zone তৈরির bar পর্যন্ত।
+  4. **Leg line** (dotted) — sweep বিন্দু থেকে breaker-এর ভাঙা কিনারা পর্যন্ত (displacement move)।
+  5. **CE 50% line** (dotted) — overlap-এর মাঝখান, ডানে টানা; zone মরে গেলে (`✖`) সেখানে কাটা।
+  - Zone মুছলে (৫০ bar পর / ১২টার বেশি হলে) সব অংশ একসাথে মোছে।
+  - বন্ধ করতে: **ICT Unicorn: full model draw** = off → হুবহু CORE-10-এর মতো আঁকে (mock-এ ২০ seed-এ মিলিয়ে দেখা)।
+  - Draw budget: mock-এ এক update-এ সর্বোচ্চ 56 change (সীমা 100)।
 - **Signal (CORE-10, CORE-এ — SIGNALS ফাইল 153KB, সীমার কাছে):** জীবিত Unicorn zone-এ price ফিরে এলে
   - Entry (**ICT Unicorn entry**): `Close confirm` (default) = zone ছুঁয়ে দিক-মতো candle, close CE (50%)-এর ওপারে → entry = close। `Limit @ CE (50%)` = CE ছুঁলেই entry = CE।
   - SL = sweep থেকে breaker close পর্যন্ত leg-এর low (BUY) / high (SELL) ± 0.1 ATR।
