@@ -1,7 +1,7 @@
 # Liquidity v3.8.9 — High Probability Supply & Demand
 
-**Exness-এ paste করুন:** `liqudity_trap_trading.v3.8.9_compact.py` (**141 KB**) — minified, পড়ার জন্য নয়।
-**পড়া / পরিবর্তনের জন্য:** `liqudity_trap_trading.v3.8.9.py` (187 KB)। দুটো একই program (AST মিলিয়ে দেখা, mock output হুবহু এক)।
+**Exness-এ paste করুন:** `liqudity_trap_trading.v3.8.9_compact.py` (**143 KB**) — minified, পড়ার জন্য নয়।
+**পড়া / পরিবর্তনের জন্য:** `liqudity_trap_trading.v3.8.9.py` (188 KB)। দুটো একই program (AST মিলিয়ে দেখা, mock output হুবহু এক)।
 **Build:** `tools/mk_hpsd.py` (v3.8.8 → v3.8.9) → `tools/mk_compact.py` (default এখন v3.8.9; অন্য ফাইল দিতে `python tools/mk_compact.py X.py`)
 **v3.8.8 ফাইল অপরিবর্তিত।** Dual Trap সহ আগের সব feature আগের মতোই।
 
@@ -47,7 +47,8 @@ Zone **দেখানো হয়** যখন score ≥ `Min quality score` (d
 **Plan:** Entry = signal close · SL = zone-এর দূর প্রান্ত (বা signal bar-এর extreme) ∓ `SL pad` × ATR · TP1 1R · TP2 = existing `RR` · TP3 3R (বা RR+1), অথবা তার বেশি দূরে থাকলে নিকটতম resistance / support।
 
 ## 4. Chart-এ
-- Zone box = existing OB / SD box (duplicate box আঁকা হয় না)
+- **HP zone box** (নিজের, ভরাট রঙ ২০%, গাঢ় border): zone confirmed হলে ডান দিকে লম্বা করে আঁকা; zone শেষ হলে সেখানে কেটে হালকা হয়ে যায়। Setting `[HP S&D] Show HP zone box`।
+- **Engine-এর সব supply / demand zone এখন স্পষ্ট** (fill ১২–১৮%, border ৬০–৮৫%)। আগে Pine-এর মতো fill ছিল মাত্র ৪–৭% → Exness chart-এ প্রায় দেখা যেত না। পুরনো হালকা look চাইলে `Supply / demand zones: clear fill` = off।
 - **HP▲ DEMAND / HP▼ SUPPLY Q5 · status** caption + dashed 50% midpoint line
 - Status: `wait 50%` → `50% ✓ · wait confirm` → `BUY ✓` / `SELL ✓`, অথবা `✖ invalid` / `no confirm` / `stale` / `spent` (line সেখানে কেটে যায়)
 - Signal label: `▲ HP BUY STRONG Q5` + `E … SL …` + `TP2 xR` (sweep থাকলে `+SWEEP`, near-miss হলে `STRONG`)
@@ -75,6 +76,8 @@ Zone **দেখানো হয়** যখন score ≥ `Min quality score` (d
 | Confirm: pin / engulfing / rejection / BOS-CHoCH / new FVG | on / on / on / off / off |
 | Show zone 50% midpoint + status | on |
 | Show entry / SL / TP | on |
+| Show HP zone box (filled area) | on |
+| Supply / demand zones: clear fill (setting তালিকার একদম শেষে, `[HP S&D]` ছাড়া) | on |
 
 Indie-র setting-এ group নেই, তাই নামের আগে `[HP S&D]`। পুরনো কোনো setting-এর নাম বা default বদলানো হয়নি; existing "Zone 50%" signal-ও আগের মতো।
 
@@ -110,3 +113,7 @@ TakeProfit-এ custom-indicator alert এই output-এ দেওয়া য�
 3. HP zone = শুধু engine-এর OB / SD (RB, IFVG, flip zone গোনা হয় না)।
 4. HP signal existing trade tracker / verdict-এ যায় না; আলাদা label আর panel row।
 5. style NONE marker Exness সাপোর্ট করে কিনা দেখতে হবে (compile error এলে জানান, CIRCLE করে দেব)।
+
+## 10. ঠিক করা (2026-12-03)
+1. Compile error `Unknown symbol nsw` — Indie-তে `if/else`-এর ভেতরে প্রথম বানানো variable block শেষে মরে যায়; `hit` / `nsw` আগে থেকে declare করা হয়েছে। Checker: `tools/indie_scope_chk.py`।
+2. Chart-এ supply / demand zone দেখা যাচ্ছিল না — fill খুব হালকা ছিল (৪–৭%) আর HP zone-এর নিজের box ছিল না। এখন HP box + স্পষ্ট zone fill (উপরে §4)।

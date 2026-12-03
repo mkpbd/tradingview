@@ -58,9 +58,11 @@ rep("title='[Dual Trap] Colours (bull / bear)')\n",
     "@param.bool('hs_c_st', default=False, title='[HP S&D] Confirm: BOS / CHoCH (internal or external)')\n"
     "@param.bool('hs_c_fvg', default=False, title='[HP S&D] Confirm: new FVG')\n"
     "@param.bool('hs_mid', default=True, title='[HP S&D] Show zone 50% midpoint + status')\n"
-    "@param.bool('hs_lvls', default=True, title='[HP S&D] Show entry / SL / TP')\n")
+    "@param.bool('hs_lvls', default=True, title='[HP S&D] Show entry / SL / TP')\n"
+    "@param.bool('hs_box', default=True, title='[HP S&D] Show HP zone box (filled area)')\n"
+    "@param.bool('zone_clear', default=True, title='Supply / demand zones: clear fill (off = faint, as in the Pine file)')\n")
 rep("dt_zones, dt_labels, dt_lvls, dt_max, dt_col):\n",
-    "dt_zones, dt_labels, dt_lvls, dt_max, dt_col, hs_on, hs_sup, hs_dem, hs_fvg, hs_bos, hs_50, hs_liq, hs_conf, hs_swing, hs_disp, hs_fresh, hs_touch, hs_min, hs_c_mode, hs_c_pin, hs_c_eng, hs_c_rej, hs_c_st, hs_c_fvg, hs_mid, hs_lvls):\n")
+    "dt_zones, dt_labels, dt_lvls, dt_max, dt_col, hs_on, hs_sup, hs_dem, hs_fvg, hs_bos, hs_50, hs_liq, hs_conf, hs_swing, hs_disp, hs_fresh, hs_touch, hs_min, hs_c_mode, hs_c_pin, hs_c_eng, hs_c_rej, hs_c_st, hs_c_fvg, hs_mid, hs_lvls, hs_box, zone_clear):\n")
 
 # ---------------------------------------------------------------- plot outputs (invisible alert sources, appended last)
 MK = ''.join(f"@plot.marker(title='HP S&D: {tt}', color=color.rgba({cc}, 1.0), style=plot.marker_style.NONE, position=plot.marker_position.{pp}, size=1)\n"
@@ -86,6 +88,9 @@ rep("        self.d_dt = ''\n",
     "        for _h in range(5):\n"
     "            self.hs_lad.append(LineSegment(AbsolutePosition(0.0, 0.0), AbsolutePosition(0.0, 0.0), line_width=1))\n"
     "        self.hs_show = True\n"
+    "        self.hs_bx: list[Rectangle] = []\n"
+    "        self.hs_bx_on = True\n"
+    "        self.z_clr = True\n"
     "        self.hs_last = ''\n"
     "        self.d_hs = ''\n")
 
@@ -94,6 +99,7 @@ rep("dt_zones, dt_labels, dt_lvls, dt_max, dt_col)\n",
     "dt_zones, dt_labels, dt_lvls, dt_max, dt_col)\n"
     "        for k in range(8):\n"
     "            self.hs_mk[k] = math.nan\n"
+    "        self.hs_bx_on = hs_box\n"
     "        if hs_on:\n"
     "            hs_cb: list[bool] = [bull_pin, bull_eng, bull and rng > 0 and dn_wick >= 0.5 * rng, ch_up or ech_up or bos_up or ebos_up, bull_fvg]\n"
     "            hs_cs: list[bool] = [bear_pin, bear_eng, bear and rng > 0 and up_wick >= 0.5 * rng, ch_dn or ech_dn or bos_dn or ebos_dn, bear_fvg]\n"
@@ -121,6 +127,12 @@ HS = '''    # ---- High Probability Supply & Demand: qualifies new OB / SD zones
             self.chart.draw(self.hs_ln[i])
             self.hs_lb[i].text = self.hs_cap(p)
             self.chart.draw(self.hs_lb[i])
+        if p.shown and self.hs_bx_on:
+            bx = self.hs_bx[i]
+            bx.point_b = AbsolutePosition(t, p.bot)
+            colx = self.c_bull if p.bull else self.c_bear
+            bx.bg_color = colx(0.07)
+            self.chart.draw(bx)
 
     def hs_step(self, bi: int, t: float, h: float, l: float, c: float, atr: float, tf_sec: float, prec: int, cf_b: list[bool], cf_s: list[bool], use: list[bool], all_c: bool, ok_l: bool, ok_s: bool, sl_pad: float, rr: float, look: int, on_s: bool, on_d: bool, f_fvg: bool, f_bos: bool, r50: bool, f_liq: bool, f_conf: bool, sw_n: int, disp_k: float, fresh: int, max_t: int, min_q: int, show_mid: bool, show_lv: bool) -> None:
         self.hs_show = show_mid
@@ -146,13 +158,17 @@ HS = '''    # ---- High Probability Supply & Demand: qualifies new OB / SD zones
             self.hss.append(Hsd(bull, z.kind, z.left_t, z.top, z.bot, bi, disp, bos, liq0, 0, False, NA, False, math.nan, False, math.nan, False, False, 0.0, math.nan, 'wait 50%' if r50 else 'wait touch'))
             self.hs_ln.append(LineSegment(AbsolutePosition(z.left_t, z.top), AbsolutePosition(t, z.top)))
             self.hs_lb.append(LabelAbs('', AbsolutePosition(z.left_t, z.top)))
+            self.hs_bx.append(Rectangle(AbsolutePosition(z.left_t, z.top), AbsolutePosition(t, z.bot)))
             while len(self.hss) > 8:
                 if self.hss[0].shown and self.hs_show:
                     self.chart.erase(self.hs_ln[0])
                     self.chart.erase(self.hs_lb[0])
+                if self.hss[0].shown and self.hs_bx_on:
+                    self.chart.erase(self.hs_bx[0])
                 self.hss.pop(0)
                 self.hs_ln.pop(0)
                 self.hs_lb.pop(0)
+                self.hs_bx.pop(0)
         s_lo = piv_lo(self.low, sw_n, bi + 1)
         s_hi = piv_hi(self.high, sw_n, bi + 1)
         txt_d = ''
@@ -173,6 +189,8 @@ HS = '''    # ---- High Probability Supply & Demand: qualifies new OB / SD zones
             mid = (p.top + p.bot) * 0.5
             if p.mit == NA and bi > p.reg:
                 # liquidity in front of the zone: own pivot swept, or an engine sweep after the zone formed
+                hit = False
+                nsw = False
                 if p.bull:
                     if (not isnan(s_lo)) and s_lo > p.top and bi - sw_n > p.reg and (isnan(p.liq) or s_lo < p.liq):
                         p.liq = s_lo
@@ -221,6 +239,13 @@ HS = '''    # ---- High Probability Supply & Demand: qualifies new OB / SD zones
                 lb.callout_position = callout_position.TOP_RIGHT if p.bull else callout_position.BOTTOM_RIGHT
                 if show_mid:
                     self.chart.draw(ln)
+                if self.hs_bx_on:
+                    bx = self.hs_bx[i]
+                    bx.point_a = AbsolutePosition(p.left_t, p.top)
+                    bx.point_b = AbsolutePosition(t + 500.0 * tf_sec, p.bot)
+                    bx.line_color = col(0.9)
+                    bx.bg_color = col(0.2)
+                    self.chart.draw(bx)
                 chg = True
             lvl = mid if r50 else (p.top if p.bull else p.bot)
             if p.mit == NA and ((p.bull and l <= lvl) or ((not p.bull) and h >= lvl)):
@@ -291,6 +316,17 @@ HS = '''    # ---- High Probability Supply & Demand: qualifies new OB / SD zones
 '''
 rep("    def zone_add(self, is_supply: bool, top: float, bot: float, star: bool, kind: str, txt: str, left_t: float, t: float) -> None:\n",
     HS + "    def zone_add(self, is_supply: bool, top: float, bot: float, star: bool, kind: str, txt: str, left_t: float, t: float) -> None:\n")
+
+rep("        self.uni_on = show_uni\n", "        self.uni_on = show_uni\n        self.z_clr = zone_clear\n")
+rep("line_color=col(0.25 if thin else 0.45), bg_color=col(0.04 if thin else 0.07))",
+    "line_color=col((0.6 if thin else 0.85) if self.z_clr else (0.25 if thin else 0.45)), bg_color=col((0.12 if thin else 0.18) if self.z_clr else (0.04 if thin else 0.07)))")
+rep("""        rx.line_color = col(0.45)
+        rx.bg_color = col(0.07)
+        rx.line_style = line_style.DASHED
+""", """        rx.line_color = col(0.85 if self.z_clr else 0.45)
+        rx.bg_color = col(0.16 if self.z_clr else 0.07)
+        rx.line_style = line_style.DASHED
+""")
 
 DST.write_text(s, encoding='utf-8', newline='\n')
 print(f'{DST.name}: {len(s.encode())} bytes, {s.count(chr(10))} lines')

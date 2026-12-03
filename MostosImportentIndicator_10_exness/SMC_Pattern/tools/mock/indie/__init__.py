@@ -133,3 +133,28 @@ class MainContext:
         self.bar_index = -1
         self.is_closed_bar = True
         self.is_last_bar = False
+
+
+# plot.marker outputs (alert proxies, v8.5.7)
+class _MS:
+    CIRCLE = 'circle'
+    CROSS = 'cross'
+    LABEL = 'label'
+    NONE = 'none'
+
+
+class _MP:
+    ABOVE = 'above'
+    BELOW = 'below'
+    CENTER = 'center'
+
+
+class _Marker:
+    def __init__(self, value=math.nan, text='', **k):
+        self.value = value
+        self.text = text
+
+
+_Plot.Marker = _Marker
+_Plot.marker_style = _MS
+_Plot.marker_position = _MP

@@ -454,6 +454,8 @@ def HtfSec(self, bias_len, htf_piv, struct_disp, atr_len):
 @param.bool('hs_c_fvg', default=False, title='[HP S&D] Confirm: new FVG')
 @param.bool('hs_mid', default=True, title='[HP S&D] Show zone 50% midpoint + status')
 @param.bool('hs_lvls', default=True, title='[HP S&D] Show entry / SL / TP')
+@param.bool('hs_box', default=True, title='[HP S&D] Show HP zone box (filled area)')
+@param.bool('zone_clear', default=True, title='Supply / demand zones: clear fill (off = faint, as in the Pine file)')
 @plot.line('res', title='Last swing high', color=color.rgba(242, 54, 69, 0.5))
 @plot.line('sup', title='Last swing low', color=color.rgba(8, 153, 129, 0.5))
 @plot.line('plo', title='Protected low (external)', color=color.rgba(8, 153, 129, 0.85), line_width=2)
@@ -681,6 +683,9 @@ class Main(MainContext):
         for _h in range(5):
             self.hs_lad.append(LineSegment(AbsolutePosition(0.0, 0.0), AbsolutePosition(0.0, 0.0), line_width=1))
         self.hs_show = True
+        self.hs_bx: list[Rectangle] = []
+        self.hs_bx_on = True
+        self.z_clr = True
         self.hs_last = ''
         self.d_hs = ''
         # M15A machine + tracker
@@ -860,10 +865,11 @@ class Main(MainContext):
         self.d_ns_bot = math.nan
 
     # =========================================================================
-    def calc(self, piv_len, ext_piv, atr_len, atr_cap, show_levels, bias_on, bias_tf, bias_len, bias_mode, htf_piv, htf_prot_inval, neutral_mode, sweep_look, eq_tol, eq_max_age, min_arm_qual, reclaim_bars, show_eq, show_pdwl, struct_disp, show_struct, mss_need_ext, show_int_struct, show_fvg, fvg_keep, fvg_age, use_ifvg, show_zones, disp_fact, max_zone_atr, max_zones, show_ob, confirm_win, show_flip, show_rb, min_zone, zone_tests, use_kz, show_ses, sb_enable, sb_pre_min, sb_qual_lo, sb_qual_am, sb_qual_pm, sb_pool_pref, sb_disp, use_news, tier_mode, min_score, master_cd, use_regime, liq_wait, poi_wait, ret_wait, arm_grace, shift_src, one_dir, fast_shift, mc_entry, mc_req_pd, rr_mult, max_risk, risk_mode, min_rr, spread_ticks, slip_guard, max_trd_bars, use_gov, max_trd_day, max_loss_day, near_lvl, sl_pad, sweep_ctx, poi_near, trig_look, regime_look, chop_rng, show_dash, show_trade, font, dash_pos, dash_w, dash_compact, lbl_font, show_sweeps, show_prot, sb_paint, paint_news, show_tl, tl_sweep, tl_max_age, show_poi, poi_tf, hpoi_age, hpoi_touch, show_next, next_back, hpoi_next_max, show_uni, uni_win, uni_max, dt_on, dt_candle, dt_ms, dt_tf, dt_htf_on, dt_swing, dt_sens, dt_win, dt_ms_win, dt_eng, dt_wick, dt_choch, dt_fvg, dt_ob, dt_cd, dt_zones, dt_labels, dt_lvls, dt_max, dt_col, hs_on, hs_sup, hs_dem, hs_fvg, hs_bos, hs_50, hs_liq, hs_conf, hs_swing, hs_disp, hs_fresh, hs_touch, hs_min, hs_c_mode, hs_c_pin, hs_c_eng, hs_c_rej, hs_c_st, hs_c_fvg, hs_mid, hs_lvls):
+    def calc(self, piv_len, ext_piv, atr_len, atr_cap, show_levels, bias_on, bias_tf, bias_len, bias_mode, htf_piv, htf_prot_inval, neutral_mode, sweep_look, eq_tol, eq_max_age, min_arm_qual, reclaim_bars, show_eq, show_pdwl, struct_disp, show_struct, mss_need_ext, show_int_struct, show_fvg, fvg_keep, fvg_age, use_ifvg, show_zones, disp_fact, max_zone_atr, max_zones, show_ob, confirm_win, show_flip, show_rb, min_zone, zone_tests, use_kz, show_ses, sb_enable, sb_pre_min, sb_qual_lo, sb_qual_am, sb_qual_pm, sb_pool_pref, sb_disp, use_news, tier_mode, min_score, master_cd, use_regime, liq_wait, poi_wait, ret_wait, arm_grace, shift_src, one_dir, fast_shift, mc_entry, mc_req_pd, rr_mult, max_risk, risk_mode, min_rr, spread_ticks, slip_guard, max_trd_bars, use_gov, max_trd_day, max_loss_day, near_lvl, sl_pad, sweep_ctx, poi_near, trig_look, regime_look, chop_rng, show_dash, show_trade, font, dash_pos, dash_w, dash_compact, lbl_font, show_sweeps, show_prot, sb_paint, paint_news, show_tl, tl_sweep, tl_max_age, show_poi, poi_tf, hpoi_age, hpoi_touch, show_next, next_back, hpoi_next_max, show_uni, uni_win, uni_max, dt_on, dt_candle, dt_ms, dt_tf, dt_htf_on, dt_swing, dt_sens, dt_win, dt_ms_win, dt_eng, dt_wick, dt_choch, dt_fvg, dt_ob, dt_cd, dt_zones, dt_labels, dt_lvls, dt_max, dt_col, hs_on, hs_sup, hs_dem, hs_fvg, hs_bos, hs_50, hs_liq, hs_conf, hs_swing, hs_disp, hs_fresh, hs_touch, hs_min, hs_c_mode, hs_c_pin, hs_c_eng, hs_c_rej, hs_c_st, hs_c_fvg, hs_mid, hs_lvls, hs_box, zone_clear):
         atr_raw_s = Atr.new(atr_len)
         self.lf = lbl_font
         self.uni_on = show_uni
+        self.z_clr = zone_clear
         atr_avg_s = Sma.new(atr_raw_s, 50)
         res_out = self.last_res if show_levels else math.nan
         sup_out = self.last_sup if show_levels else math.nan
@@ -1723,6 +1729,7 @@ class Main(MainContext):
             self.dt_step(bi, t, o, h, l, c, atr, tf_sec, prec, bull_eng, bear_eng, bull_pin, bear_pin, ch_up or ech_up, ch_dn or ech_dn, sl_pad, rr_mult, dt_candle, dt_ms, dt_htf_on, dt_swing, dt_sens, dt_win, dt_ms_win, dt_eng, dt_wick, dt_choch, dt_fvg, dt_ob, dt_cd, dt_zones, dt_labels, dt_lvls, dt_max, dt_col)
         for k in range(8):
             self.hs_mk[k] = math.nan
+        self.hs_bx_on = hs_box
         if hs_on:
             hs_cb: list[bool] = [bull_pin, bull_eng, bull and rng > 0 and dn_wick >= 0.5 * rng, ch_up or ech_up or bos_up or ebos_up, bull_fvg]
             hs_cs: list[bool] = [bear_pin, bear_eng, bear and rng > 0 and up_wick >= 0.5 * rng, ch_dn or ech_dn or bos_dn or ebos_dn, bear_fvg]
@@ -3037,6 +3044,12 @@ class Main(MainContext):
             self.chart.draw(self.hs_ln[i])
             self.hs_lb[i].text = self.hs_cap(p)
             self.chart.draw(self.hs_lb[i])
+        if p.shown and self.hs_bx_on:
+            bx = self.hs_bx[i]
+            bx.point_b = AbsolutePosition(t, p.bot)
+            colx = self.c_bull if p.bull else self.c_bear
+            bx.bg_color = colx(0.07)
+            self.chart.draw(bx)
 
     def hs_step(self, bi: int, t: float, h: float, l: float, c: float, atr: float, tf_sec: float, prec: int, cf_b: list[bool], cf_s: list[bool], use: list[bool], all_c: bool, ok_l: bool, ok_s: bool, sl_pad: float, rr: float, look: int, on_s: bool, on_d: bool, f_fvg: bool, f_bos: bool, r50: bool, f_liq: bool, f_conf: bool, sw_n: int, disp_k: float, fresh: int, max_t: int, min_q: int, show_mid: bool, show_lv: bool) -> None:
         self.hs_show = show_mid
@@ -3062,13 +3075,17 @@ class Main(MainContext):
             self.hss.append(Hsd(bull, z.kind, z.left_t, z.top, z.bot, bi, disp, bos, liq0, 0, False, NA, False, math.nan, False, math.nan, False, False, 0.0, math.nan, 'wait 50%' if r50 else 'wait touch'))
             self.hs_ln.append(LineSegment(AbsolutePosition(z.left_t, z.top), AbsolutePosition(t, z.top)))
             self.hs_lb.append(LabelAbs('', AbsolutePosition(z.left_t, z.top)))
+            self.hs_bx.append(Rectangle(AbsolutePosition(z.left_t, z.top), AbsolutePosition(t, z.bot)))
             while len(self.hss) > 8:
                 if self.hss[0].shown and self.hs_show:
                     self.chart.erase(self.hs_ln[0])
                     self.chart.erase(self.hs_lb[0])
+                if self.hss[0].shown and self.hs_bx_on:
+                    self.chart.erase(self.hs_bx[0])
                 self.hss.pop(0)
                 self.hs_ln.pop(0)
                 self.hs_lb.pop(0)
+                self.hs_bx.pop(0)
         s_lo = piv_lo(self.low, sw_n, bi + 1)
         s_hi = piv_hi(self.high, sw_n, bi + 1)
         txt_d = ''
@@ -3089,6 +3106,8 @@ class Main(MainContext):
             mid = (p.top + p.bot) * 0.5
             if p.mit == NA and bi > p.reg:
                 # liquidity in front of the zone: own pivot swept, or an engine sweep after the zone formed
+                hit = False
+                nsw = False
                 if p.bull:
                     if (not isnan(s_lo)) and s_lo > p.top and bi - sw_n > p.reg and (isnan(p.liq) or s_lo < p.liq):
                         p.liq = s_lo
@@ -3137,6 +3156,13 @@ class Main(MainContext):
                 lb.callout_position = callout_position.TOP_RIGHT if p.bull else callout_position.BOTTOM_RIGHT
                 if show_mid:
                     self.chart.draw(ln)
+                if self.hs_bx_on:
+                    bx = self.hs_bx[i]
+                    bx.point_a = AbsolutePosition(p.left_t, p.top)
+                    bx.point_b = AbsolutePosition(t + 500.0 * tf_sec, p.bot)
+                    bx.line_color = col(0.9)
+                    bx.bg_color = col(0.2)
+                    self.chart.draw(bx)
                 chg = True
             lvl = mid if r50 else (p.top if p.bull else p.bot)
             if p.mit == NA and ((p.bull and l <= lvl) or ((not p.bull) and h >= lvl)):
@@ -3207,7 +3233,7 @@ class Main(MainContext):
     def zone_add(self, is_supply: bool, top: float, bot: float, star: bool, kind: str, txt: str, left_t: float, t: float) -> None:
         col = self.c_bear if is_supply else self.c_bull
         thin = kind == 'OB'
-        rx = Rectangle(AbsolutePosition(left_t, top), AbsolutePosition(t, bot), line_color=col(0.25 if thin else 0.45), bg_color=col(0.04 if thin else 0.07))
+        rx = Rectangle(AbsolutePosition(left_t, top), AbsolutePosition(t, bot), line_color=col((0.6 if thin else 0.85) if self.z_clr else (0.25 if thin else 0.45)), bg_color=col((0.12 if thin else 0.18) if self.z_clr else (0.04 if thin else 0.07)))
         self.chart.draw(rx)
         self.zones.append(Zone(top, bot, is_supply, False, False, False, 3 if star else 2, -1, False, -1, kind, 0, False, left_t))
         self.zbx.append(rx)
@@ -3236,8 +3262,8 @@ class Main(MainContext):
                 self.uni_p.pop(0)
         col = self.c_bear if to_supply else self.c_bull
         rx = self.zbx[i]
-        rx.line_color = col(0.45)
-        rx.bg_color = col(0.07)
+        rx.line_color = col(0.85 if self.z_clr else 0.45)
+        rx.bg_color = col(0.16 if self.z_clr else 0.07)
         rx.line_style = line_style.DASHED
         self.chart.draw(rx)
 
