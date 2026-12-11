@@ -7,6 +7,7 @@ Source: `SMC_v8.5.4.txt` (Pine v6, 4250 লাইন)। পুরো কোড 
 | `SMC_v8.5.4_EXNESS_CORE.py` | Structure (BOS/CHoCH/CISD, major H/L), FVG, liquidity line (BSL/SSL/POOL/PDH/PDL/PWH/PWL/SESH/SESL), zone (OB/BRK/RCB/QM/RJB/KL…), **ICT Unicorn**, HTF tint + candle line, M64 trendline, মূল panel (ডান-উপরে) | 150KB |
 | `SMC_v8.5.5_EXNESS_CORE.py` (**নতুন**, CORE-11) | v8.5.4 CORE-এর সব + **ICT Unicorn পুরো model chart-এ আঁকা** (নিচে দেখুন)। CORE-10-এর বদলে এটা লাগান — দুটো একসাথে নয় | 153KB |
 | `SMC_v8.5.7_EXNESS_CORE_compact.py` (**নতুন**, CORE-13) — paste করুন; পড়ার জন্য `SMC_v8.5.7_EXNESS_CORE.py` | v8.5.5-এর সব + **ICT+**: Reclaimed Block / Hidden CHoCH / CISD → retest → confirm → BUY/SELL, confluence filter, ৩ signal mode, ১০ alert output। বিস্তারিত `CHANGELOG_v8.5.7_ICTPLUS_BN.md` | 132KB |
+| `SMC_v8.5.9_EXNESS_CORE_compact.py` (**নতুন**, CORE-14) — paste করুন; পড়ার জন্য `SMC_v8.5.9_EXNESS_CORE.py` | v8.5.7-এর সব + **ICT Unicorn উঁচু TF-এ** (default HTF: 5m→1h, 15m→4h, 1m→15m), entry chart TF-এ; আসল XAUUSD/USTEC/EURUSD data-য় test। বিস্তারিত `CHANGELOG_v8.5.9_UNICORN_HTF_BN.md` | 140KB |
 | `SMC_v8.5.4_EXNESS_SIGNALS.py` | Setup signal M01…M74 (`▲ M08 A9 · 2.4R`), ⏳ RETRACE / M74 limit, ✖ SL, entry/SL/TP1-3 line, signal panel (বাম-উপরে) | 3179 লাইন · 152KB |
 
 SIGNALS-এর ভেতরে পুরো engine (L0–L7) চলে, কারণ score/gate/TP-র জন্য zone, liquidity, HTF সব লাগে। শুধু আঁকাটা বাদ।
