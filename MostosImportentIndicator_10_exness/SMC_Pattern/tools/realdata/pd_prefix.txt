@@ -1,0 +1,6 @@
+XAUUSD 300 prefix 9000 signals identical: True 5 144
+XAUUSD 300 prefix 12000 signals identical: True 6 187
+USTEC 300 prefix 9000 signals identical: True 4 133
+USTEC 300 prefix 12000 signals identical: True 6 175
+EURUSD 300 prefix 9000 signals identical: True 5 123
+EURUSD 300 prefix 12000 signals identical: True 8 179

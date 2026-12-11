@@ -1,0 +1,374 @@
+# Project: TEMA Trendline EMA Strategy PRO – Exness MT5
+
+## 1. Objective
+
+Develop a completely NEW native MetaTrader 5 custom indicator for Exness using MQL5.
+
+This is NOT a TradingView Pine Script indicator.
+
+The indicator must run directly inside the Exness MetaTrader 5 desktop terminal without requiring TradingView, Python, external APIs, or third-party services.
+
+Indicator Name: TEMA Trendline EMA Strategy PRO
+
+Primary Symbol: XAUUSD (Gold)
+
+Supported Symbols:
+- XAUUSD
+- EURUSD
+- GBPUSD
+- BTCUSD
+- Other MT5-supported instruments
+
+Supported Timeframes:
+- M1 (Default)
+- M3
+- M5
+- M15 (Optional)
+
+## 2. EMA Configuration
+
+Create three configurable Exponential Moving Averages.
+
+Default configuration:
+
+- EMA 9: Blue
+- EMA 13: Red
+- EMA 21: White
+
+Requirements:
+- Each EMA period must be editable.
+- Each EMA must have an independent color setting.
+- Configurable line width.
+- Individual EMA visibility ON/OFF.
+- Use native MQL5 indicator handles and CopyBuffer().
+- Release indicator handles correctly in OnDeinit().
+
+## 3. Automatic Trendline Detection
+
+Implement automatic Swing High and Swing Low detection.
+
+Default:
+- Pivot Left: 3
+- Pivot Right: 3
+
+Bearish Trendline:
+- Detect consecutive Lower Highs.
+- Connect confirmed Swing High points.
+- Extend the trendline forward.
+- Detect bullish breakout when a confirmed candle closes above the trendline.
+
+Bullish Trendline:
+- Detect consecutive Higher Lows.
+- Connect confirmed Swing Low points.
+- Extend the trendline forward.
+- Detect bearish breakdown when a confirmed candle closes below the trendline.
+
+Requirements:
+- Use confirmed swing points only.
+- Avoid repainting historical trendlines.
+- Prevent duplicate chart objects.
+- Configurable bullish and bearish trendline colors.
+- Configurable line width and style.
+- Trendline visibility ON/OFF.
+
+## 4. BUY Signal Logic
+
+Generate BUY signals when:
+
+1. Previous market direction is bearish.
+2. A valid bearish trendline exists.
+3. Price closes above the bearish trendline.
+4. EMA 9 crosses above EMA 13.
+5. EMA alignment becomes EMA 9 > EMA 13 > EMA 21.
+6. Price closes above the EMA structure.
+7. Bullish candle confirmation occurs.
+
+Entry:
+- Confirmed candle close.
+- Optional EMA retracement entry mode.
+
+Stop Loss:
+- Low of the trendline breakout candle.
+- Configurable point buffer.
+
+Take Profit:
+- Default Risk Reward 1:1.5.
+- User-configurable RR.
+
+## 5. SELL Signal Logic
+
+Generate SELL signals when:
+
+1. Previous market direction is bullish.
+2. A valid bullish trendline exists.
+3. Price closes below the bullish trendline.
+4. EMA 9 crosses below EMA 13.
+5. EMA alignment becomes EMA 9 < EMA 13 < EMA 21.
+6. Price closes below the EMA structure.
+7. Bearish candle confirmation occurs.
+
+Entry:
+- Confirmed candle close.
+- Optional EMA retracement entry mode.
+
+Stop Loss:
+- High of the trendline breakdown candle.
+- Configurable point buffer.
+
+Take Profit:
+- Default Risk Reward 1:1.5.
+- User-configurable RR.
+
+## 6. Trading Modes
+
+Create three selectable modes:
+
+1. Aggressive
+2. Standard
+3. Conservative
+
+Standard must be the default.
+
+Aggressive:
+Trendline breakout + EMA confirmation.
+
+Standard:
+Trendline breakout + EMA alignment + candle confirmation.
+
+Conservative:
+Trendline breakout + EMA alignment + retracement + candle confirmation.
+
+## 7. Complete Color Customization
+
+Create a dedicated input group for Colors & Visual Settings.
+
+Every visual element must have an independent color setting.
+
+Default colors:
+
+- EMA 9: Blue
+- EMA 13: Red
+- EMA 21: White
+- Bullish Trendline: Lime
+- Bearish Trendline: Red
+- BUY Arrow: Green
+- SELL Arrow: Red
+- BUY Label: Lime
+- SELL Label: Red
+- Entry Line: Yellow
+- Stop Loss Line: Red
+- Take Profit Line: Green
+- Bullish EMA Zone: Green
+- Bearish EMA Zone: Red
+- Dashboard Background: Dark Gray
+- Dashboard Text: White
+
+Additional settings:
+- Color transparency where supported.
+- Signal arrow size.
+- Label font size.
+- Line width.
+- Line style.
+- Show/hide individual chart elements.
+
+All colors must be configurable through MT5 indicator Inputs.
+
+## 8. BUY / SELL Chart Visualization
+
+Display signals directly on the MT5 chart.
+
+BUY:
+- Green upward arrow below the signal candle.
+- BUY text label.
+
+SELL:
+- Red downward arrow above the signal candle.
+- SELL text label.
+
+Display:
+- Entry Price
+- Stop Loss
+- Take Profit
+- Risk Reward Ratio
+
+Use unique object names for every signal.
+
+Provide settings:
+- Show historical signals.
+- Show latest signal only.
+- Show Entry Line.
+- Show SL Line.
+- Show TP Line.
+- Maximum historical signals.
+
+## 9. Trading Dashboard
+
+Create an on-chart dashboard using native MQL5 chart objects.
+
+Display:
+
+- Indicator Name
+- Symbol
+- Timeframe
+- Current Market Trend
+- EMA 9 Value
+- EMA 13 Value
+- EMA 21 Value
+- EMA Alignment
+- Trendline Status
+- Latest Signal
+- Entry Price
+- Stop Loss
+- Take Profit
+- Risk Reward
+
+Customization:
+- Dashboard position.
+- Dashboard width and height.
+- Font size.
+- Background color.
+- Text color.
+- Bullish color.
+- Bearish color.
+- Dashboard ON/OFF.
+
+## 10. Risk Management
+
+Provide configurable settings:
+
+- Risk Reward Ratio (Default 1.5).
+- Stop Loss Buffer in Points.
+- ATR-based Stop Loss (Optional).
+- Fixed Point Stop Loss (Optional).
+- Minimum Stop Loss Distance.
+- Show Entry/SL/TP lines.
+
+Do not generate signals when SL distance is invalid or zero.
+
+This is an indicator only. It must NOT automatically open, modify, or close trades.
+
+## 11. Alert System
+
+Implement MT5 alerts:
+
+- BUY Signal
+- SELL Signal
+- Bullish EMA Crossover
+- Bearish EMA Crossover
+- Trendline Breakout
+- Trendline Breakdown
+- Stop Loss Hit
+- Take Profit Hit
+
+Support:
+- Popup alerts.
+- Push notifications (optional).
+- Sound alerts.
+- Configurable alert ON/OFF.
+
+Prevent repeated alerts for the same candle.
+
+## 12. Non-Repainting Requirements
+
+This is mandatory.
+
+- Use closed candle data for confirmed signals.
+- Do not generate BUY/SELL signals on the currently forming candle.
+- Use confirmed pivot points.
+- Never use future candle information.
+- Historical signals must not disappear or move.
+- Do not generate duplicate signals.
+- Use proper indexing in CopyBuffer().
+- Handle insufficient historical data.
+- Avoid recalculating unnecessary historical bars.
+- Explain pivot confirmation delay.
+
+## 13. MT5 Performance & Architecture
+
+Use native MQL5 architecture.
+
+Required event functions:
+
+- OnInit()
+- OnCalculate()
+- OnDeinit()
+
+Requirements:
+- Use indicator buffers for EMA and signal arrows where appropriate.
+- Use chart objects for trendlines, labels, dashboard and trade levels.
+- Use incremental calculations through prev_calculated.
+- Correctly manage indicator handles.
+- Release all resources.
+- Handle symbol digits and point values correctly.
+- Support both 2-digit and 3-digit XAUUSD pricing.
+- Avoid unnecessary object creation and deletion.
+- Optimize performance for M1 charts.
+
+## 14. Input Settings Organization
+
+Organize settings into these groups:
+
+1. General Settings
+2. EMA Settings
+3. Trendline Settings
+4. Signal Settings
+5. Entry Settings
+6. Risk Management
+7. Colors & Visual Settings
+8. Dashboard Settings
+9. Alert Settings
+
+Every setting must be editable through MT5 Indicator Properties.
+
+## 15. Deliverables
+
+Create the following files:
+
+1. TEMA_Trendline_EMA_Pro.mq5
+   - Complete native MT5 indicator source code.
+
+2. README.md
+   - Installation instructions.
+   - Indicator settings guide.
+   - BUY/SELL strategy explanation.
+   - Alert configuration.
+   - Non-repainting explanation.
+
+3. Backtest_Validation.md
+   - Signal validation methodology.
+   - Test results template.
+   - Known limitations.
+
+## 16. Installation Requirements
+
+The indicator must be installable through:
+
+MT5 → File → Open Data Folder → MQL5 → Indicators
+
+Compile the source using MetaEditor.
+
+The final output must include:
+- .mq5 source code.
+- Compiled .ex5 file if MetaEditor is available.
+- Installation instructions.
+- Configuration guide.
+
+## 17. Final Instructions
+
+Before implementation:
+
+1. Review the complete requirements.
+2. Design the indicator architecture.
+3. Implement all features using MQL5.
+4. Compile and fix errors.
+5. Validate indicator buffers and chart objects.
+6. Verify color customization.
+7. Verify BUY/SELL signal logic.
+8. Test historical and live candle behavior.
+9. Do not leave placeholder functions.
+10. Do not modify any existing indicator or project files.
+
+Important:
+Create a completely NEW, standalone, native MQL5 indicator for Exness MT5.
+
+Do not use Pine Script, TradingView code, Python, or external APIs.
