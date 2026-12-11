@@ -402,6 +402,7 @@ input int             i_m74Bars    = 20;        // M74: limit valid (bars)
 input int             i_minRiskT   = 20;        // Min risk (ticks)
 input double          i_minRiskA   = 0.3;       // ... or x ATR
 input bool            i_tradeLn    = true;      // Draw entry / SL / TP lines
+input int             i_tradeBars  = 20;        // Trade line length (bars)
 
 // ---- ICT+ (v8.5.7) — appended; existing inputs and defaults unchanged ----
 input group "17 · ICT+ Reclaimed Block"
@@ -444,7 +445,6 @@ input bool            i_ixLbl      = true;            // BUY / SELL labels
 input bool            i_ixLines    = true;            // Entry / SL / TP lines
 input bool            i_ixAlert    = true;            // Alerts (uses popup / push of group 0)
 input int             i_ixZoneT    = 85;              // ICT+ zone fill transparency (0-100)
-input int             i_tradeBars  = 20;        // Trade line length (bars)
 
 //+------------------------------------------------------------------+
 //| na (NaN) helpers — Pine `na` propagates through arithmetic and   |

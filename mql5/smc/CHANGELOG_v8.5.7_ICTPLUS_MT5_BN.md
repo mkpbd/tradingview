@@ -1,4 +1,4 @@
-# SMC v8.5.7 MT5 — ICT+ (Reclaimed Block · Hidden CHoCH · CISD) — Changelog
+﻿# SMC v8.5.7 MT5 — ICT+ (Reclaimed Block · Hidden CHoCH · CISD) — Changelog
 
 **নতুন ফাইল:** `smc/SMC_v8.5.7_MT5.mq5` (v8.5.4 MT5-এর কপি + ICT+ module)
 **পুরনো ফাইল:** `smc/SMC_v8.5.4_MT5.mq5` — একটুও বদলানো হয়নি।
@@ -32,6 +32,7 @@ Indie (Exness) v8.5.7 CORE-13-এর ICT+ design-টাই MQL5-এ port কর�
 
 - `smc/SMC_v8.5.7_MT5.mq5` — নতুন (517 লাইন যোগ, 18 লাইন বদল: header/version, `PFX` `SMC854_`→`SMC857_`, canvas নাম, buffer 14→16, panel array 16→17, short name)।
 - `smc/tests/SMC_v8.5.7_RepaintTest.mq5` — নতুন test EA (Strategy Tester-এর জন্য)।
+- `smc/tests/SMC_v8.5.7_Snap.mq5` — chart check script (Scripts/SMC): indicator না থাকলে chart-এ attach করে, ICT+ signal/event গণনা + screenshot `MQL5/Files/SMC857_snap.png` / `.txt`।
 - Object prefix আলাদা (`SMC857_`), তাই v8.5.4 আর v8.5.7 একই chart-এ পাশাপাশি চলতে পারে।
 
 ## 3. নতুন function
@@ -119,6 +120,8 @@ Bullish / Bearish Reclaimed Block · Hidden Bullish / Bearish CHoCH · Bullish /
 1. Strategy Tester → Expert: `SMC\SMC_v8.5.7_RepaintTest` → symbol/TF যেকোনো (যেমন XAUUSDm M5, ২-৩ মাস) → Start।
 2. EA প্রতি নতুন bar-এ indicator পড়ে (live path), শেষে নতুন instance দিয়ে পুরো history একবারে হিসাব করে, তারপর **16টা buffer bar-by-bar মেলায়**।
 3. Journal-এ `PASS: live (bar-by-bar) and full-history results are identical…` আসলে non-repaint প্রমাণিত; mismatch হলে প্রথম অমিল bar দেখাবে — আমাকে পাঠিও।
+
+চার্ট check: যেকোনো chart-এ Navigator → Scripts → SMC → `SMC_v8.5.7_Snap` টেনে দিন → `MQL5/Files/SMC857_snap.png` + `SMC857_snap.txt` তৈরি হবে।
 
 ## 8. Regression
 

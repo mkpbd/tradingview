@@ -23,9 +23,9 @@ int      nSig = 0, nEvt = 0;
 
 int OnInit()
 {
-   // inputs in declaration order: i_calcBars, i_srvGmt, i_font, i_alertPopup
+   // inputs in declaration order: group "0 · MT5 port" (counts as a parameter), i_calcBars, i_srvGmt, i_font, i_alertPopup
    // calcBars is large so both instances start at the same first bar
-   hA = iCustom(_Symbol, _Period, IND, 1000000, -99, "Arial", false);
+   hA = iCustom(_Symbol, _Period, IND, "", 1000000, -99, "Arial", false);
    if(hA == INVALID_HANDLE) { Print("iCustom A failed ", GetLastError()); return INIT_FAILED; }
    return INIT_SUCCEEDED;
 }
@@ -51,7 +51,7 @@ bool Same(const double a, const double b)
 void OnDeinit(const int reason)
 {
    if(hA == INVALID_HANDLE) return;
-   int hB = iCustom(_Symbol, _Period, IND, 1000000, -99, "Tahoma", false);
+   int hB = iCustom(_Symbol, _Period, IND, "", 1000000, -99, "Tahoma", false);
    if(hB == INVALID_HANDLE) { Print("iCustom B failed ", GetLastError()); return; }
    int n = Bars(_Symbol, _Period);
    double a[], b[];
