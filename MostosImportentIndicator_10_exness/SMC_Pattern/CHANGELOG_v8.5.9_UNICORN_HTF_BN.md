@@ -103,3 +103,4 @@ Forward test: প্রতিটা signal-এর পর দেখা হয়�
 - `tools/realdata/`: `BarExport.mq5` (MT5 tester দিয়ে M1 data export), `rd.py` (আসল data-য় চালানো + forward test), `grid.py`, `chk.py`, `data/*.csv` (11 MB)
 - `_9_ex_tirminal/SMC_Pattern/EXNESS_Indie/`-এ দুটো v8.5.9 ফাইল কপি করা হয়েছে
 - আবার test করতে: `python -X utf8 tools/realdata/rd.py HTF,Chart 60,300,900`
+- Chart ছবি (indicator-এর আসল Unicorn drawing object, আসল 5m data): `python -X utf8 tools/realdata/draw_uni.py XAUUSD,USTEC,EURUSD 300 2` → `tools/realdata/charts/unicorn_*.png`
