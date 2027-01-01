@@ -94,7 +94,7 @@ rebuild the compact file, and say which line changed. Do not hand-edit `_compact
 - `tools/mk_compact.py X.py` writes `X_compact.py`: comments dropped, 1-space indent, minimal spaces,
   refused unless the AST is identical. It buys ~25 %. **The compact file is what the user pastes; the full
   file is what gets edited.**
-- v3.8.10 compact is 146.9 KB — roughly 8 KB of headroom. A new module of v3.8.8–v3.8.10 size costs 4–13 KB
+- v3.8.11 compact is 149.0 KB — roughly 6 KB of headroom. A new module of v3.8.8–v3.8.10 size costs 4–13 KB
   compact. Before adding one, find the room (`tools/mk_slim.py` removed dead code once; unused params and
   write-only state are the usual candidates) or propose a second indicator file (the SMC port was split into
   CORE + SIGNALS for this reason).

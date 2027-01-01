@@ -49,10 +49,11 @@ blocker, so that every blocker arrives in one report.
 2. **Behaviour.** `lq_mock.py <file> --bars 15000` on XAUUSD, USTEC and EURUSD (about 2 s each):
    - plain, for exceptions and drawing on a non-closed bar; again with the new switch on, or the new code never ran;
    - again with `--rt 3000`, because the default samples only the last 300 bars as realtime (v3.8.10 on EURUSD read 93
-     there and 102 with 3000). Over 100 draw changes in an update is an Exness runtime error. Give the previous version's
+     there and 102 with 3000; worst case `--rt 14000`). Over 100 draw changes in an update is an Exness runtime error. Give the previous version's
      figure under the same flags: over 100 and worse than before is a blocker, 91-100 a risk. A rare over-limit bar where
      the previous version was within about 5 of it is a risk with its workaround measured (`dash_compact=true`);
-   - `--compare <previous>` with the feature off: outputs and drawings must be IDENTICAL. The switch is the new
+   - `--compare <previous>` with the feature off: outputs and the visible chart must be IDENTICAL. The "chart
+     drawings" line compares draw calls, so it may DIFFER when only redundant redraws were dropped. The switch is the new
      `@param.bool`; for a new number or option use the value that keeps old behaviour, usually its default.
    A DIFFER is acceptable only if the changelog declares it AND turning off the narrowest existing switch on both sides
    (`--set` reaches both files) makes the rest IDENTICAL. Anything left over is an undeclared change: blocker.
@@ -76,7 +77,7 @@ blocker, so that every blocker arrives in one report.
 - A traceback is a candidate defect only if a frame is in the candidate. If every frame is in `lq_mock.py` or the mock (a
   non-number given to a numeric param, an API the mock lacks), your command or the harness failed: fix it or NOT RUN.
 - It cannot see typing, block scope, file size, execution time, misspelled drawing keywords or realtime rollback, and
-  `--compare` leaves out tables, colours and styles.
+  `--compare` leaves out tables.
 - The funnel covers the main engine only, and the "setups died" tally counts events, not setups: never divide one by the
   other.
 

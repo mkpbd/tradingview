@@ -261,6 +261,7 @@ class Chart:
         self.draws = self.erases = 0
         self.bar = hashlib.md5()
         self.kinds = Counter()
+        self.live, self.state = {}, 0      # objects now visible -> fingerprint; order-free sum of the fingerprints
         self.sigs = []
         self.now = 0.0
 
@@ -273,12 +274,21 @@ class Chart:
             return f'{t}:{o.text}@{o.position.time:.0f},{o.position.price:.6f}'
         return t
 
+    def see(self, o, on):
+        self.state -= self.live.pop(id(o), (0, None))[0]
+        if on:
+            look = [repr(getattr(o, a, None)) for a in ('color', 'line_color', 'bg_color', 'text_color', 'line_style', 'line_width', 'font_size', 'callout_position')]
+            h = int.from_bytes(hashlib.md5((self.sig(o) + '|'.join(look)).encode()).digest()[:8], 'big')
+            self.live[id(o)] = (h, o)          # keeps the object alive, so its id stays unique
+            self.state += h
+
     def draw(self, o):
         rows = getattr(o, 'rows', None)
         if rows is not None:
             self.draws += 1 + sum(len(r.cells) for r in rows)
             return
         self.draws += 1
+        self.see(o, True)
         self.bar.update(('D' + self.sig(o)).encode())
         if isinstance(o, drw.LabelAbs) and not getattr(o, '_seen', False):
             o._seen = True
@@ -295,6 +305,7 @@ class Chart:
 
     def erase(self, o):
         self.erases += 1
+        self.see(o, False)
         self.bar.update(('E' + self.sig(o)).encode())
 
 
@@ -380,6 +391,7 @@ def run(path, data, tf, sets):
     m.Main.__init__(obj, **{a: CUR[a] for a in list(inspect.signature(m.Main.__init__).parameters)[1:]})
     kw = {a: CUR[a] for a in list(inspect.signature(m.Main.calc).parameters)[1:]}
     n, ch = len(data), obj.chart
+    obj._vis = []
     outs, draws, worst = [], [], [0, -1, 0, -1]          # history max / bar, realtime max / bar
     obj._funnel, obj._why = Counter(), Counter()         # master machine: stages entered / why setups died
     st = {'l': (0, ''), 's': (0, '')}
@@ -411,6 +423,7 @@ def run(path, data, tf, sets):
                 obj._why[re.sub(r'\d+(\.\d+)?', '#', cur[1])] += 1
             st[sd] = cur
         draws.append(ch.bar.hexdigest())
+        obj._vis.append(ch.state)
         obj.is_closed_bar = False                        # an intrabar tick must not draw or move state
         b1 = ch.draws + ch.erases
         obj._si = 0
@@ -469,3 +482,6 @@ if A.compare:
     j = first_diff(ra[2], rb[2])
     print('== compare: chart drawings (tables excluded) ' + ('IDENTICAL on every bar' if j is None else
           f'DIFFER from bar {j} ({time.strftime("%Y-%m-%d %H:%M", time.gmtime(rows[j][0]))} UTC)'))
+    j = first_diff(ra[0]._vis, rb[0]._vis)
+    print('== compare: visible chart after each bar, colours and styles included (tables excluded) ' + ('IDENTICAL on every bar' if j is None else
+          f'DIFFER from bar {j} ({time.strftime("%Y-%m-%d %H:%M", time.gmtime(rows[j][0]))} UTC), {sum(x != y for x, y in zip(ra[0]._vis, rb[0]._vis))} bars'))

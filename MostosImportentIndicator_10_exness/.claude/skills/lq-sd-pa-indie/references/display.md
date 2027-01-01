@@ -59,7 +59,8 @@ Indie has no `alert()` call; a marker that is non-NaN on the event bar is the on
 | `Last signal` | `BUY A SETUP @2651.20` | |
 | `Stats` | `L/S 4/6 · TP 5/3/1 · SL 3 · BE 2` | main engine only |
 
-The last four rows are hidden by `dash_compact`.
+The last four rows are hidden by `dash_compact`, and since v3.8.11 also for a single bar when the full table would pass
+90 drawing changes.
 
 ### Verdict strings
 `IN TRADE · LONG` · `WAIT · retest of the anchor (long)` (stage 3) · `SETUP · SWEPT long` / `SETUP · AT POI

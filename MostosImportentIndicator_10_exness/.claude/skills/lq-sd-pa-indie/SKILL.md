@@ -17,10 +17,10 @@ Paths below are relative to the project folder `MostosImportentIndicator_10_exne
 
 | Path | Role |
 |---|---|
-| `Liqudity/liqudity_trap_trading.v3.8.10.py` | latest full source (3776 lines, 195 KB) — the file to read and to patch from |
-| `Liqudity/liqudity_trap_trading.v3.8.10_compact.py` | minified twin (147 KB) — **the file the user pastes**; generated, never edited |
-| `Liqudity/liqudity_trap_trading.v3.8.6 … v3.8.9*.py` | older versions, kept untouched as fallbacks (v3.8.9 compact is confirmed running on Exness) |
-| `Liqudity/tools/mk_*.py` | one patch script per version (`mk_dual_trap`, `mk_hpsd`, `mk_v3810`), plus `mk_compact.py`, `mk_slim.py`, `indie_scope_chk.py` |
+| `Liqudity/liqudity_trap_trading.v3.8.11.py` | latest full source (3880 lines, 199 KB) — the file to read and to patch from |
+| `Liqudity/liqudity_trap_trading.v3.8.11_compact.py` | minified twin (149 KB) — **the file the user pastes**; generated, never edited |
+| `Liqudity/liqudity_trap_trading.v3.8.6 … v3.8.10*.py` | older versions, kept untouched as fallbacks (v3.8.9 compact is confirmed running on Exness) |
+| `Liqudity/tools/mk_*.py` | one patch script per version (`mk_dual_trap`, `mk_hpsd`, `mk_v3810`, `mk_v3811`), plus `mk_compact.py`, `mk_slim.py`, `indie_scope_chk.py` |
 | `Liqudity/CHANGELOG_v*_BN.md` | what each version added, in Bangla, for the user |
 | `Liqudity/liqudity_trap_trading.v3.8.6.txt` | the original Pine v5 source (reference for intent only) |
 | `SMC_Pattern/tools/mock/`, `SMC_Pattern/tools/realdata/data/` | shared mock Indie runtime and real MT5 M1 bars (XAUUSD, USTEC, EURUSD, 2026-09-15 … 12-01) |
@@ -45,7 +45,7 @@ carry literal markers (`MODULE 5`, `---- LONG machine`, ...). Read regions, not 
 1. header comment, imports, helpers (`piv_hi`, `px`, `stage_txt`, ...), dataclasses (`Zone`, `Fvg`, `Uni`,
    `Hsd`, `DtTr`, `HPoi`)
 2. `HtfSec` — the `@sec_context` HTF function (EMA side, structure, protected swing of the last closed HTF bar)
-3. decorators of `Main`: `@indicator`, 145 `@param`, 24 `@plot`
+3. decorators of `Main`: `@indicator`, 146 `@param`, 24 `@plot`
 4. `Main.__init__` — all state
 5. `Main.calc` — ~1700 lines, straight-line, modules in order M2/3 → M21; returns the 24 outputs
 6. helper methods: sweeps (`sweep_q`, `stamp_ssl`), structure (`struct_step`), tiers and gate text, FVG,
@@ -91,7 +91,7 @@ These are how the owner works; each has a reason.
    expected live result.
 
 ### Add a feature / build a new version
-1. Read `references/indie-exness.md` (size budget first: the compact file has ~8 KB of headroom).
+1. Read `references/indie-exness.md` (size budget first: the compact file has ~6 KB of headroom).
 2. Read the regions you will touch; decide where in `calc` the new code sits (after the values it reads).
 3. Write `Liqudity/tools/mk_<feature>.py`; run it to produce the new full file.
 4. Verify, in this order:
@@ -102,7 +102,8 @@ These are how the owner works; each has a reason.
    python -X utf8 Liqudity/tools/mk_compact.py Liqudity/<new>.py
    python -X utf8 .claude/skills/lq-sd-pa-indie/scripts/lq_lint.py Liqudity/<new>.py
    ```
-   The compare run must report outputs and drawings IDENTICAL with the feature off; the plain run must stay
+   The compare run must report outputs and the visible chart IDENTICAL with the feature off (the older "chart
+   drawings" line compares draw calls, so skipping a redundant redraw makes it DIFFER harmlessly); the plain run must stay
    under the drawing limit on all three symbols; the second lint confirms the compact twin and its size.
 5. Write `CHANGELOG_vX.Y.Z_BN.md`, then delegate to the `lq-indie-auditor` agent (candidate file + new switch name) and
    resolve its blockers before handing over. Tell the user which `_compact.py` to paste and what to look for.
@@ -142,18 +143,16 @@ Use them to tell a regression from normal behaviour. Two things they show:
   6 signals print, and the most common stop after the shift is `gate: score N < 50` (51 times). So "no
   signals" on a user's chart is usually the design at default strictness, not a bug — say which gate, and
   which setting loosens it.
-- **The drawing budget is tight in realtime** (93 on EURUSD; v3.8.9, which runs on Exness, measures 89 on
-  the same bars). Over a longer realtime window (`--rt 3000`) v3.8.10 reaches 102 on EURUSD, over the limit
-  (v3.8.9: 98); `dash_compact` brings it to 94. Always measure with both windows. A feature that adds dashboard rows or per-bar redraws needs an offset elsewhere.
+- **The drawing budget** (limit 100): v3.8.10 reached 108 (EURUSD 1m) when nearly all bars run as realtime
+  (`--rt 14000`); the default `--rt 300` hides that. v3.8.11 counts its own changes (`n_dr`) and shortens the
+  dashboard near the limit: max 94 on 1m / 5m / 15m with defaults, still 117 on USTEC with max_zones=20,
+  fvg_keep=10, uni_max=10. Every new `chart.draw` / `chart.erase` must be followed by `self.n_dr += 1`.
 
-## Known open points (as of v3.8.10)
+## Known open points (as of v3.8.11)
 
-- Dashboard positions `Bottom right` / `Bottom left` still pass `va.BOTTOM, 0.97`; on Exness a table is
-  pinned by its top-left corner, so the panel hangs below the chart. The fix (a `dash_h` height estimate)
-  exists only in `Liqudity/LQ_v3.8.6_EXNESS_P1b.py`. Default `Top right` is fine.
 - `hs_fvg` (`[HP S&D] FVG / imbalance filter`) has no effect: every zone HP S&D reads is born from an FVG.
 - `refresh_drawings(..., show_pdwl)` is always called with `False`; PDH / PDL are shown by the plot lines.
-- v3.8.10 has not been confirmed on Exness yet (v3.8.9 has). Not ported from Pine: HTF CRT / turtle soup,
+- v3.8.10 and v3.8.11 have not been confirmed on Exness yet (v3.8.9 has); `dash_h` 0.62 is an estimate. Not ported from Pine: HTF CRT / turtle soup,
   chart CRT / TBS / inside-bar / doji engines, the Liquidity Trap engine, the debug table, alerts (Indie has
   no alert call — plot markers stand in).
 - Dual Trap and HP S&D signals do not pass the main final gate: no news / killzone / daily-limit filter
