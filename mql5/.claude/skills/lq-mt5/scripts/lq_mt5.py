@@ -597,17 +597,22 @@ def build(path):
     exe = os.path.join(CACHE, h + '.exe')
     if os.path.exists(exe):
         return exe
-    cppf = os.path.join(CACHE, h + '.cpp')
+    own = os.path.join(CACHE, f'{h}_{os.getpid()}')          # own work files: two commands may build the same source at once
+    cppf = own + '.cpp'
     open(cppf, 'w', encoding='utf-8', newline='\n').write(cpp)
-    bat = os.path.join(CACHE, h + '.bat')
-    open(bat, 'w').write('@echo off\r\ncall "%s" >nul\r\ncd /d "%s"\r\ncl /nologo /std:c++17 /O2 /EHsc /utf-8 /w /bigobj /I"%s" "%s" /Fe:"%s.tmp.exe" /Fo:"%s.obj"\r\n'
-                         % (vcvars(), CACHE, sim, cppf, exe, os.path.join(CACHE, h)))
+    bat = own + '.bat'
+    open(bat, 'w').write('@echo off\r\ncall "%s" >nul\r\ncd /d "%s"\r\ncl /nologo /std:c++17 /O2 /EHsc /utf-8 /w /bigobj /I"%s" "%s" /Fe:"%s.exe" /Fo:"%s.obj"\r\n'
+                         % (vcvars(), CACHE, sim, cppf, own, own))
     r = subprocess.run(['cmd', '/c', bat], capture_output=True, text=True, encoding='utf-8', errors='replace')
-    if not os.path.exists(exe + '.tmp.exe'):
+    if not os.path.exists(own + '.exe'):
         err = [x for x in r.stdout.splitlines() if 'error' in x]
         die('C++ build failed (a construct the translator does not know, not necessarily an MQL5 error):\n' + '\n'.join(err[:12] or r.stdout.splitlines()[-12:]) + '\nsource: ' + cppf)
-    os.replace(exe + '.tmp.exe', exe)
-    for x in (bat, os.path.join(CACHE, h + '.obj')):
+    try:
+        os.replace(own + '.exe', exe)
+    except PermissionError:                                  # the other command was first and is already running it
+        if not os.path.exists(exe):
+            raise
+    for x in (own + '.exe', bat, own + '.obj', cppf):
         if os.path.exists(x):
             os.remove(x)
     return exe
@@ -622,9 +627,14 @@ def ts(d):
     die(f'bad date {d!r}, use 2026.11.01 or "2026.11.01 14:30"')
 
 
+DST = ('none', 'us', 'eu')
+
+
 def sim_all(variants, syms, a):
     for _, path, sets in variants:
         apply_sets(read_src(path), sets)                     # names and values are checked here, applied at run time
+    if a.dst == 'none':                                      # typed offset, as `test` does: AUTO would look for a summer time that this clock does not have
+        variants = [(l, p, (sets if any(x.startswith('i_srvGmt=') for x in sets) else [*sets, f'i_srvGmt={a.gmt}'])) for l, p, sets in variants]
     exes = {path: build(path) for path in dict.fromkeys(v[1] for v in variants)}
 
     def one(job):
@@ -632,7 +642,7 @@ def sim_all(variants, syms, a):
         csv = Path(a.data or DATA / f'bars_{s}_M1.csv')
         if not csv.is_file():
             die(f'no bars: {csv}')
-        cmd = [exes[path], '--csv', str(csv), '--sym', s, '--tf', a.tf, '--digits', str(DIGITS.get(s, a.digits)), '--gmt', str(a.gmt), '--bars', str(a.bars),
+        cmd = [exes[path], '--csv', str(csv), '--sym', s, '--tf', a.tf, '--digits', str(DIGITS.get(s, a.digits)), '--gmt', str(a.gmt), '--dst', str(DST.index(a.dst)), '--bars', str(a.bars),
                '--from', str(ts(a.frm)), '--to', str(ts(a.to))] + [x for v in sets for x in ('--set', v)] + (['--panel'] if a.panel else []) + (['--quick'] if a.quick else [])
         r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace')
         L = r.stdout.splitlines()
@@ -748,6 +758,7 @@ def main():
             s.add_argument('--brief', action='store_true', help='one line per run')
             s.add_argument('--events', help='write every event line to this file')
         if c == 'sim':
+            s.add_argument('--dst', choices=DST, default='none', help='summer time of the server clock: none = typed fixed offset as in `test`; eu = the clock a live MetaQuotes-Demo chart has')
             s.add_argument('--data', help='other M1 file: epoch,open,high,low,close per line, server time')
             s.add_argument('--digits', type=int, default=2)
             s.add_argument('--panel', action='store_true', help='dashboard and debug table as they stood at --to')

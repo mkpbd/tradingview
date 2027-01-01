@@ -6,11 +6,15 @@
 //|    BUY / SELL, optional confluence filters (HTF rejection incl.  |
 //|    HTF order block / displacement / FVG / liquidity sweep),      |
 //|    3 signal modes, 10 alert events, panel row "ICT+", 2 data-    |
-//|    window buffers. Read-only on the engine: the 30 M-setups, the |
-//|    trade engine and every existing default are unchanged.        |
+//|    window buffers. Read-only on the engine: the 26 M-setups, the |
+//|    trade engine is not touched by ICT+.                          |
 //|    v8.5.8: ICT+ setups detected on a higher timeframe (group 22, |
 //|    default = suite HTF pairing, M1 -> M15); retest, confirmation |
 //|    and BUY / SELL on the chart timeframe. "Chart" = v8.5.7.      |
+//|    v8.5.9: new Rejection Block rule (group 23), PD array drawing +|
+//|    nearest-array panel rows (24), server summer time (25), VWAP  |
+//|    reference line (26) and about 60 bug fixes in every engine: M |
+//|    signals differ from v8.5.8. List: CHANGELOG_v8.5.9_..._BN.md. |
 //|    Object prefix SMC859_ (v8.5.4 = SMC854_) so both can share a  |
 //|    chart.                                                        |
 //|                                                                  |
@@ -29,17 +33,17 @@
 //|    SMC859_). Zone / FVG fills and the HTF bias tint are painted  |
 //|    on one transparent canvas (real alpha, no rectangle XOR).     |
 //|    Labels = filled OBJ_EDIT boxes, re-placed on scroll / zoom.   |
-//|  * Data-window plots -> 17 DRAW_NONE buffers (14 + 2 ICT+ + RJB) |
+//|  * Data-window plots -> 17 DRAW_NONE buffers, VWAP = 3 lines |
 //+------------------------------------------------------------------+
 #property copyright   "SMC / ICT Suite v8.5.9 — MQL5 port"
 #property version     "8.59"
 #property description "SMC / ICT Suite v8.5.9 (port of the Pine v6 build): structure (BOS / CHoCH / CISD), FVG,"
 #property description "liquidity (BSL/SSL/EQH/EQL/PDH/PDL/PWH/PWL/SESH/SESL), zones (OB/BRK/RCB/RJB/QM/KL),"
-#property description "HTF bias, 30 setup modules, trade engine (entry / SL / TP1-3 / score / grade), panel, alerts."
+#property description "HTF bias, 26 setup modules, trade engine (entry / SL / TP1-3 / score / grade), panel, alerts."
 #property description "ICT+: Reclaimed Block · Hidden CHoCH · CISD setups with confluence filters and signal modes."
 #property indicator_chart_window
-#property indicator_buffers 17
-#property indicator_plots   17
+#property indicator_buffers 20
+#property indicator_plots   20
 #property indicator_type1   DRAW_NONE
 #property indicator_label1  "long score"
 #property indicator_type2   DRAW_NONE
@@ -74,6 +78,12 @@
 #property indicator_label16 "ICT+ events (1 RB+ 2 RB- 4 hCHoCH+ 8 hCHoCH- 16 CISD+ 32 CISD-)"
 #property indicator_type17  DRAW_NONE
 #property indicator_label17 "Rejection Block (1 bull 2 bear confirmed, 4 bull 8 bear first retest)"
+#property indicator_type18  DRAW_LINE
+#property indicator_label18 "VWAP (tick volume)"
+#property indicator_type19  DRAW_LINE
+#property indicator_label19 "VWAP +1 SD"
+#property indicator_type20  DRAW_LINE
+#property indicator_label20 "VWAP -1 SD"
 
 #include <Canvas\Canvas.mqh>
 
@@ -85,7 +95,7 @@ enum ENUM_LBLMODE   { LBL_SIGNALS = 0, // Signals only
                       LBL_ALL     = 2  // All events
                     };
 enum ENUM_SETMODE   { SET_CUSTOM = 0,  // Custom (toggles)
-                      SET_CORE   = 1,  // Core only
+                      SET_CORE   = 1,  // Core only (same as All on: ignores the toggles)
                       SET_ALLON  = 2,  // All on
                       SET_ALLOFF = 3   // All off
                     };
@@ -163,10 +173,15 @@ enum ENUM_PDDRAW    { PDD_OFF  = 0,    // Off
                       PDD_HTF  = 2,    // HTF range
                       PDD_BOTH = 3     // Leg + HTF range
                     };
-enum ENUM_SRVDST    { SDST_AUTO = 0,   // Auto: US dates on a New York close server, else none
+enum ENUM_SRVDST    { SDST_AUTO = 0,   // Auto: US or EU dates for a GMT+2 / +3 server (read from history), else none
                       SDST_NONE = 1,   // None: same offset all year
                       SDST_US   = 2,   // US dates
                       SDST_EU   = 3    // EU dates
+                    };
+enum ENUM_VWAP      { VW_OFF  = 0,     // Off
+                      VW_DAY  = 1,     // Server day
+                      VW_NY   = 2,     // New York 09:30 (M1 - M30)
+                      VW_WEEK = 3      // Week
                     };
 enum ENUM_PDSIG     { PDS_OFF  = 0,    // Off
                       PDS_LTF  = 1,    // Leg half
@@ -205,9 +220,9 @@ input ENUM_SETMODE    i_setMode    = SET_CUSTOM;  // Setup master mode
 input group "2 · Candle (L0)"
 input double          i_pinMult    = 2.0;       // Pin bar wick >= N x body
 input double          i_pinRatio   = 0.55;      // Pin bar wick/range min
-input double          i_dojiMax    = 0.10;      // Doji max body/range
-input double          i_largeMult  = 1.5;       // Large range x ATR
-input double          i_longWick   = 0.50;      // Long-wick rejection wick/range
+input double          i_dojiMax    = 0.10;      // Doji max body/range (not used)
+input double          i_largeMult  = 1.5;       // Large range x ATR (not used)
+input double          i_longWick   = 0.50;      // Long-wick rejection wick/range (not used)
 input double          i_haramiMax  = 0.60;      // Harami body < N x prev
 input double          i_starProx   = 1.0;       // Shooting star proximity x ATR
 input double          i_ifcMult    = 2.0;       // IFC wick >= N x body
@@ -483,7 +498,7 @@ input group "23 · Rejection Block"
 input ENUM_RJBRULE    i_rjbRule    = RJR_ICT;         // Rejection block rule
 input double          i_rjbMin     = 0.30;            // New rule: min wick height (ATR)
 input int             i_rjbShift   = 30;              // New rule: CHoCH / BOS within N bars of the wick
-input bool            i_rjbRaid    = true;            // New rule: wick must run an older swing low / high (off = about 2x boxes, about 10 % fewer M BUY / SELL)
+input bool            i_rjbRaid    = true;            // New rule: wick must run an older swing low / high (off = about 2x boxes, M BUY / SELL change only a little)
 input bool            i_rjbAl      = false;           // New rule: alert on the first retest (no BUY / SELL)
 input group "24 · PD array"
 input ENUM_PDDRAW     i_pdDraw     = PDD_BOTH;        // Draw premium / EQ / discount / OTE
@@ -494,6 +509,17 @@ input ENUM_PDSIG      i_pdSig      = PDS_OFF;         // ICT+: BUY only in disco
 input bool            i_pdAl       = false;           // Alert: price reaches an HTF array that is right in the leg AND the HTF range
 input group "25 · Server clock"
 input ENUM_SRVDST     i_srvDst     = SDST_AUTO;       // Server summer time (with a typed GMT offset: type the WINTER offset; Auto = none)
+input group "26 · VWAP (broker tick volume, reference line only: no effect on any signal)"
+input ENUM_VWAP       i_vw         = VW_DAY;          // VWAP starts at (chart timeframes up to H1)
+input color           i_vwCol      = C'205,185,30';   // VWAP colour
+input int             i_vwW        = 2;               // VWAP width (1-5)
+input ENUM_LINE_STYLE i_vwSty      = STYLE_SOLID;     // VWAP style (dash / dot need width 1)
+input bool            i_vwBand     = false;           // Show 1 SD band (not a support / resistance level)
+input color           i_vwBCol     = C'205,185,30';   // Band colour
+input int             i_vwBW       = 1;               // Band width (1-5)
+input ENUM_LINE_STYLE i_vwBSty     = STYLE_DOT;       // Band style (dash / dot need width 1)
+input bool            i_vwLbl      = true;            // Show the text VWAP at the line
+input int             i_vwFs       = 8;               // VWAP text size
 
 //+------------------------------------------------------------------+
 //| na (NaN) helpers — Pine `na` propagates through arithmetic and   |
@@ -603,7 +629,8 @@ color Col(const color c, const int transp)
 //+------------------------------------------------------------------+
 //| chart objects (Pine box / line / label)                          |
 //+------------------------------------------------------------------+
-#define PFX "SMC859_"
+string g_pfx = "SMC859_";       // + instance id (OnInit): the old copy may be unloaded after the new one has drawn
+#define PFX g_pfx
 long g_objN = 0;
 string NewName() { g_objN++; return PFX + IntegerToString(g_objN); }
 
@@ -968,11 +995,11 @@ struct Ctx
    int    sweptHighBar, sweptLowBar;
    bool   qmBullPend; double qmBullLL; int qmBullAt; bool qmBearPend; double qmBearHH; int qmBearAt;
    double hCurHigh, hPrevHigh; bool hHiBroken; double hCurLow, hPrevLow; bool hLoBroken;
-   double hMajorHigh, hMajorLow; string hTrend; int hBarCount;
+   double hMajorHigh, hMajorLow, hLegHi, hLegLo; string hTrend; int hBarCount;
    int    sweepUpAt, sweepDnAt;
    double upW1, upW2, dnW1, dnW2, upR1, upR2, dnR1, dnR2;
    int    breakDir; double breakLvl; int breakBar; double breakLo, breakHi;
-   bool   lastDepStrong; int lastBOSBar; double lastBOSAvgBody; bool chochReal;
+   bool   lastDepStrong; int lastDepDir; int lastBOSBar; double lastBOSAvgBody; bool chochReal;
    bool   arrivalStrong; int arrivalBar, arrivalDir; double arrivalAvgBody, arrivalMixed;
    int    m41Dir, m41Bar, m45Dir, m45Bar, m46Dir, m46Bar, m54Stage, m54Bar, m54StageB, m54BarB;
    int    bullFvgBar, bearFvgBar; string lastEvt; int lastEvtBar; bool fiftyPrev; int brkTouch; int legIdx; double legPx;
@@ -987,11 +1014,11 @@ struct Ctx
       sweptHighBar = -999; sweptLowBar = -999;
       qmBullPend = false; qmBullLL = NA; qmBullAt = 0; qmBearPend = false; qmBearHH = NA; qmBearAt = 0;
       hCurHigh = NA; hPrevHigh = NA; hHiBroken = false; hCurLow = NA; hPrevLow = NA; hLoBroken = false;
-      hMajorHigh = NA; hMajorLow = NA; hTrend = "NEUTRAL"; hBarCount = 0;
+      hLegHi = NA; hLegLo = NA; hMajorHigh = NA; hMajorLow = NA; hTrend = "NEUTRAL"; hBarCount = 0;
       sweepUpAt = -999; sweepDnAt = -999;
       upW1 = 0; upW2 = 0; dnW1 = 0; dnW2 = 0; upR1 = 0; upR2 = 0; dnR1 = 0; dnR2 = 0;
       breakDir = 0; breakLvl = NA; breakBar = -999; breakLo = NA; breakHi = NA;
-      lastDepStrong = false; lastBOSBar = -999; lastBOSAvgBody = 0; chochReal = false;
+      lastDepStrong = false; lastDepDir = 0; lastBOSBar = -999; lastBOSAvgBody = 0; chochReal = false;
       arrivalStrong = false; arrivalBar = -999; arrivalDir = 0; arrivalAvgBody = 0; arrivalMixed = 0;
       m41Dir = 0; m41Bar = -999; m45Dir = 0; m45Bar = -999; m46Dir = 0; m46Bar = -999;
       m54Stage = 0; m54Bar = -999; m54StageB = 0; m54BarB = -999;
@@ -1003,7 +1030,7 @@ struct Ctx
 
 struct Sx
 {
-   int    dtDir, dtBar; double dtNeck;
+   int    dtDir, dtBar; double dtNeck, dtExt;
    int    m62Dir, m62Bar; double m62Lvl;
    int    tlSx1; double tlSy1; int tlSx2; double tlSy2; int tlSTouch; bool tlSBroken;
    int    tlRx1; double tlRy1; int tlRx2; double tlRy2; int tlRTouch; bool tlRBroken;
@@ -1021,7 +1048,7 @@ struct Sx
    int    m10Dir, m10Bar; double m10Ref, m10Ext, m10Lvl; string m10Kind;
    void Reset()
    {
-      dtDir = 0; dtBar = -999; dtNeck = NA; m62Dir = 0; m62Bar = -999; m62Lvl = NA;
+      dtDir = 0; dtBar = -999; dtNeck = NA; dtExt = NA; m62Dir = 0; m62Bar = -999; m62Lvl = NA;
       tlSx1 = 0; tlSy1 = NA; tlSx2 = 0; tlSy2 = NA; tlSTouch = 0; tlSBroken = false;
       tlRx1 = 0; tlRy1 = NA; tlRx2 = 0; tlRy2 = NA; tlRTouch = 0; tlRBroken = false;
       m68Dir = 0; m68Bar = -999; ifcDir = 0; ifcBar = -999; ifcHi = NA; ifcLo = NA;
@@ -1085,7 +1112,7 @@ struct Feat
    Feat() { Reset(); }
 };
 
-struct Best { string n; int s; string t; Best() { n = ""; s = 0; t = ""; } };
+struct Best { string n; int s; string t; bool noCont, blk; Best() { n = ""; s = 0; t = ""; noCont = false; blk = false; } };
 struct Tag  { string t; string p; color c; int r; bool arm; Tag() { t = ""; p = ""; c = clrNONE; r = 0; arm = false; } };
 
 struct Sig
@@ -1137,6 +1164,7 @@ Sig    retL, retS; bool hasRetL = false, hasRetS = false;
 int    retBarL = -999, retBarS = -999;
 double retPxL = NA, retPxS = NA;
 string retNameL = "", retNameS = "";
+string retIdL = "", retIdS = "";    // identity at arming time
 string retLbL = "", retLbS = "";
 // drawings
 string tradeLns[], lns[], hLines[];
@@ -1148,8 +1176,10 @@ int    g_lastDone = -1;         // last processed bar index
 //+------------------------------------------------------------------+
 //| time zones (sessions). Server clock -> UTC -> target zone         |
 //+------------------------------------------------------------------+
-int g_srvOffSec = 0;              // server offset to UTC in winter (or all year when g_srvDst = 0)
-int g_srvDst = 0;                 // server clock summer time: 0 none, 1 US dates, 2 EU dates
+int  g_srvOffSec = 0;              // server offset to UTC in winter (all year when g_srvDst = 0)
+int  g_srvDst = 0;                 // server clock summer time: 0 none, 1 US dates, 2 EU dates
+bool g_srvOk = false;              // offset and summer-time rule are final (read while connected, H1 history there)
+int  g_srvTry = 0;
 datetime MkTime(const int y, const int mo, const int d, const int h)
 {
    MqlDateTime s; s.year = y; s.mon = mo; s.day = d; s.hour = h; s.min = 0; s.sec = 0; s.day_of_week = 0; s.day_of_year = 0;
@@ -1183,18 +1213,70 @@ void DstCache(const int y)
 }
 bool UsDst(const datetime utc) { MqlDateTime s; TimeToStruct(utc, s); DstCache(s.year); return utc >= g_usOn && utc < g_usOff; }
 bool EuDst(const datetime utc) { MqlDateTime s; TimeToStruct(utc, s); DstCache(s.year); return utc >= g_ukOn && utc < g_ukOff; }
-// Offset of the server clock for every bar, not only for today (v8.5.9). offNow = offset measured now / typed in.
-void SrvClock(const int offNow, const bool typed, const datetime utcNow)
+// hour of the first / last H1 bar of a day, -1 = no history
+int DayHour(const datetime day, const bool last)
 {
-   int us = UsDst(utcNow) ? 3600 : 0, eu = EuDst(utcNow) ? 3600 : 0;
-   g_srvOffSec = offNow; g_srvDst = 0;
-   if(i_srvDst == SDST_US)      { g_srvDst = 1; if(!typed) g_srvOffSec -= us; }
-   else if(i_srvDst == SDST_EU) { g_srvDst = 2; if(!typed) g_srvOffSec -= eu; }
-   else if(i_srvDst == SDST_AUTO && !typed)
-   {  // New York close servers: GMT+2 in winter, GMT+3 in summer
-      if(offNow - us == 7200)      { g_srvDst = 1; g_srvOffSec = 7200; }
-      else if(offNow - eu == 7200) { g_srvDst = 2; g_srvOffSec = 7200; }
+   MqlRates r[];
+   int n = CopyRates(_Symbol, PERIOD_H1, day, day + 86399, r);
+   if(n <= 0) return -1;
+   MqlDateTime s; TimeToStruct(r[last ? n - 1 : 0].time, s);
+   return s.hour;
+}
+// Which summer-time dates does a GMT+2 / +3 server use? 1 US, 2 EU, 0 = history not there yet. The market week runs on New York time:
+// in the weeks when the US has changed and Europe has not, it opens / closes one hour earlier on an EU-date server and at the same hour on a
+// US-date server. Both ends are tested: some symbols hide one of them (session limits).
+int SrvRule(const datetime utcNow)
+{
+   MqlDateTime s; TimeToStruct(utcNow, s);
+   int y = s.year;
+   if(utcNow < MkTime(y, 3, NthSunday(y, 3, 2), 0) + 13 * 86400) y--;
+   datetime su = MkTime(y, 3, NthSunday(y, 3, 2), 0);                                                      // US change day
+   if(DayHour(su - 86400, true) >= 12) return 0;      // Saturday session: 24/7 symbol, no weekend gap to read
+   int f0 = DayHour(su - 2 * 86400, true),  f1 = DayHour(su + 12 * 86400, true);                           // Friday close before / in the gap
+   int m0 = DayHour(su - 6 * 86400, false), m1 = DayHour(su + 8 * 86400, false);                           // Monday open
+   if(f1 < f0 - 1) f1 = DayHour(su + 5 * 86400, true);      // closed or half day: 2027, 2032, 2035 that Friday is Good Friday
+   if(f0 < 0 || f1 < 0 || m0 < 0 || m1 < 0) return 0;
+   return f1 < f0 || m1 < m0 ? 2 : 1;
+}
+// Offset of the server clock for every bar, not only for today (v8.5.9). Before the connection TimeTradeServer() returns GMT:
+// the value is provisional (false) until the terminal is connected.
+bool SrvOffset()
+{
+   g_srvDst = 0;
+   if(i_srvGmt != -99)
+   {
+      g_srvOffSec = i_srvGmt * 3600;
+      g_srvDst = i_srvDst == SDST_US ? 1 : i_srvDst == SDST_EU ? 2 : 0;
+      return true;
    }
+   datetime utc = TimeGMT();
+   int off = (int)(MathRound((double)(TimeTradeServer() - utc) / 1800.0) * 1800);
+   int us = UsDst(utc) ? 3600 : 0, eu = EuDst(utc) ? 3600 : 0;
+   bool ok = TerminalInfoInteger(TERMINAL_CONNECTED) != 0 && TimeCurrent() - TimeTradeServer() <= 900;
+   bool tst = false;
+   if(off == 0 && MQLInfoInteger(MQL_TESTER) != 0)
+   {  // Strategy Tester: TimeGMT() = server time, the real offset is unknown. No Sunday session = New York close server.
+      datetime sA = 0, sB = 0;
+      tst = !SymbolInfoSessionTrade(_Symbol, SUNDAY, 0, sA, sB) || sB <= sA;
+      if(tst) off = 7200 + (i_srvDst == SDST_EU ? eu : us);
+      ok = true;
+   }
+   g_srvOffSec = off;
+   if(i_srvDst == SDST_US)      { g_srvDst = 1; g_srvOffSec = off - us; }
+   else if(i_srvDst == SDST_EU) { g_srvDst = 2; g_srvOffSec = off - eu; }
+   else if(i_srvDst == SDST_AUTO && (off - us == 7200 || off - eu == 7200))
+   {
+      int rule = 0;
+      if(us != eu && !tst) rule = off - us == 7200 ? 1 : 2;            // today is between the two change dates: the offset itself tells
+      else rule = SrvRule(utc);
+      if(rule == 0)
+      {
+         if(++g_srvTry <= 50) ok = false;                              // H1 history is still loading: ask again on the next ticks
+         rule = StringFind(AccountInfoString(ACCOUNT_SERVER), "MetaQuotes") >= 0 ? 2 : 1;
+      }
+      g_srvDst = rule; g_srvOffSec = 7200;
+   }
+   return ok;
 }
 datetime SrvToUtc(const datetime t)
 {
@@ -1222,9 +1304,13 @@ int MinuteOfDay(const datetime tSrv, const ENUM_SSNTZ tz)
 bool ParseSess(const string s, int &a, int &b)
 {
    a = 0; b = 0;
-   if(StringLen(s) < 9) return false;
-   a = (int)StringToInteger(StringSubstr(s, 0, 2)) * 60 + (int)StringToInteger(StringSubstr(s, 2, 2));
-   b = (int)StringToInteger(StringSubstr(s, 5, 2)) * 60 + (int)StringToInteger(StringSubstr(s, 7, 2));
+   string t = s;
+   StringReplace(t, " ", "");
+   if(t == "") return true;                                          // empty = session off
+   if(StringSubstr(t, 4, 1) != "-") StringReplace(t, ":", "");       // 02:00-05:00 is accepted too
+   if(StringLen(t) < 9 || StringSubstr(t, 4, 1) != "-") return false;
+   a = (int)StringToInteger(StringSubstr(t, 0, 2)) * 60 + (int)StringToInteger(StringSubstr(t, 2, 2));
+   b = (int)StringToInteger(StringSubstr(t, 5, 2)) * 60 + (int)StringToInteger(StringSubstr(t, 7, 2));
    return true;
 }
 bool InSess(const int m, const int a, const int b)
@@ -1233,6 +1319,8 @@ bool InSess(const int m, const int a, const int b)
    if(a < b) return m >= a && m < b;
    return m >= a || m < b;       // crosses midnight ("2000-0000")
 }
+bool SsHit(const int m, const int a, const int b)   // bars above H1: the session may open inside the bar
+{ return InSess(m, a, b) || (PeriodSeconds() > 3600 && a != b && InSess(a, m, (m + PeriodSeconds() / 60) % 1440)); }
 
 //+------------------------------------------------------------------+
 //| HTF / D1 / W1 feeds (request.security lookahead_on with [1])     |
@@ -1415,6 +1503,13 @@ void Structure(const double swH, const double swL, const bool dispOk, const doub
       }
       else { g_sx.stBrkDir = 0; g_sx.stFail = 0; }
    }
+   // weak break without follow-through: the swing was not broken, a later close may still break it
+   if(g_sx.stPendDir != 0 && g_bi - g_sx.stPendBar > i_pendBars)
+   {
+      if(g_sx.stPendDir == 1  && g_cx.curHigh == g_sx.stPendLvl) g_cx.hiBroken = false;
+      if(g_sx.stPendDir == -1 && g_cx.curLow  == g_sx.stPendLvl) g_cx.loBroken = false;
+      g_sx.stPendDir = 0;
+   }
    bool brkUp = !isna(g_cx.curHigh) && !g_cx.hiBroken && close > g_cx.curHigh;
    bool brkDn = !isna(g_cx.curLow)  && !g_cx.loBroken && close < g_cx.curLow;
    st.bullSweep = !isna(g_cx.curHigh) && !g_cx.hiBroken && high > g_cx.curHigh && close <= g_cx.curHigh;
@@ -1428,8 +1523,7 @@ void Structure(const double swH, const double swL, const bool dispOk, const doub
    bool promUp = false, promDn = false;
    if(g_sx.stPendDir != 0)
    {
-      if(g_bi - g_sx.stPendBar > i_pendBars) g_sx.stPendDir = 0;
-      else if(g_sx.stPendDir == 1 && close > g_sx.stPendLvl)
+      if(g_sx.stPendDir == 1 && close > g_sx.stPendLvl)
       {
          promUp = true;
          if(g_sx.stPendKind == 2) { st.bullCHoCH = true; st.chLvl = g_sx.stPendLvl; st.chIdx = g_sx.stPendFrom; }
@@ -1485,21 +1579,21 @@ void Structure(const double swH, const double swL, const bool dispOk, const doub
    {
       int fromI = promUp ? g_sx.stPendFrom : (st.bullCHoCH ? st.chIdx : g_cx.curHighIdx);
       LegOrigin(true, fromI, oi, op);
-      g_cx.legIdx = oi; g_cx.legPx = op; g_cx.majorLow = op; g_cx.majorLowIdx = oi;
+      g_cx.legIdx = oi; g_cx.legPx = op; g_cx.majorLow = MathMin(op, low); g_cx.majorLowIdx = low < op ? g_bi : oi;      // the breaking bar itself may hold the extreme
       g_cx.trend = "BULLISH"; g_cx.barsSinceEvt = 0; g_sx.stFail = 0;
       g_sx.stBrkDir = 1; g_sx.stBrkLvl = st.bullCHoCH ? st.chLvl : g_cx.curHigh; g_sx.stBrkBar = g_bi;
       if(g_sx.stPendDir == -1) g_sx.stPendDir = 0;
-      if(st.bullCHoCH) { g_cx.hiBroken = true; g_cx.loBroken = false; }
+      if(st.bullCHoCH) { if(close > g_cx.curHigh) g_cx.hiBroken = true; g_cx.loBroken = false; }
    }
    if(st.bearBOS || st.bearCHoCH)
    {
       int fromI = promDn ? g_sx.stPendFrom : (st.bearCHoCH ? st.chIdx : g_cx.curLowIdx);
       LegOrigin(false, fromI, oi, op);
-      g_cx.legIdx = oi; g_cx.legPx = op; g_cx.majorHigh = op; g_cx.majorHighIdx = oi;
+      g_cx.legIdx = oi; g_cx.legPx = op; g_cx.majorHigh = MathMax(op, high); g_cx.majorHighIdx = high > op ? g_bi : oi;
       g_cx.trend = "BEARISH"; g_cx.barsSinceEvt = 0; g_sx.stFail = 0;
       g_sx.stBrkDir = -1; g_sx.stBrkLvl = st.bearCHoCH ? st.chLvl : g_cx.curLow; g_sx.stBrkBar = g_bi;
       if(g_sx.stPendDir == 1) g_sx.stPendDir = 0;
-      if(st.bearCHoCH) { g_cx.loBroken = true; g_cx.hiBroken = false; }
+      if(st.bearCHoCH) { if(close < g_cx.curLow) g_cx.loBroken = true; g_cx.hiBroken = false; }
    }
    if(st.weakBullBOS || st.internalBullBOS)
    {
@@ -1539,20 +1633,21 @@ void Structure(const double swH, const double swL, const bool dispOk, const doub
       g_cx.curLow = swL; g_cx.curLowIdx = pIdx; g_cx.loBroken = false;
    }
    // §3.5 pullback validity
+   bool nHi = isna(g_cx.hiMakerHigh) || high >= g_cx.hiMakerHigh, nLo = isna(g_cx.loMakerLow) || low <= g_cx.loMakerLow;   // real new extreme, read before a break resets the makers
    if(isna(g_cx.hiMakerHigh) || high >= g_cx.hiMakerHigh) { g_cx.hiMakerHigh = high; g_cx.hiMakerLow = low; g_cx.pbUpArmed = true; }
    else if(g_cx.pbUpArmed && low < g_cx.hiMakerLow) { st.pbValidUp = true; g_cx.pbUpArmed = false; }
    if(isna(g_cx.loMakerLow) || low <= g_cx.loMakerLow) { g_cx.loMakerLow = low; g_cx.loMakerHigh = high; g_cx.pbDnArmed = true; }
    else if(g_cx.pbDnArmed && high > g_cx.loMakerHigh) { st.pbValidDn = true; g_cx.pbDnArmed = false; }
    if(st.bullBOS || st.bearBOS || st.bullCHoCH || st.bearCHoCH)
    {
-      g_cx.hiMakerHigh = high; g_cx.hiMakerLow = low; g_cx.pbUpArmed = true;
-      g_cx.loMakerLow = low; g_cx.loMakerHigh = high; g_cx.pbDnArmed = true;
+      g_cx.hiMakerHigh = high; g_cx.hiMakerLow = low; g_cx.pbUpArmed = st.bullBOS || st.bullCHoCH;
+      g_cx.loMakerLow = low; g_cx.loMakerHigh = high; g_cx.pbDnArmed = st.bearBOS || st.bearCHoCH;
    }
    // §3.6 CISD · S10
    if(close > open && !(C(1) > O(1))) { g_cx.cisdUpOpen = open; g_cx.cisdUpBar = g_bi; }
    if(close < open && !(C(1) < O(1))) { g_cx.cisdDnOpen = open; g_cx.cisdDnBar = g_bi; }
-   if(high >= g_cx.hiMakerHigh && !isna(g_cx.cisdUpOpen)) { g_sx.cisdUpRef = g_cx.cisdUpOpen; g_sx.cisdUpRefBar = g_cx.cisdUpBar; g_sx.cisdUpUsed = false; }
-   if(low <= g_cx.loMakerLow && !isna(g_cx.cisdDnOpen))   { g_sx.cisdDnRef = g_cx.cisdDnOpen; g_sx.cisdDnRefBar = g_cx.cisdDnBar; g_sx.cisdDnUsed = false; }
+   if((nHi || st.bullBOS || st.bullCHoCH) && !isna(g_cx.cisdUpOpen)) { g_sx.cisdUpRef = g_cx.cisdUpOpen; g_sx.cisdUpRefBar = g_cx.cisdUpBar; g_sx.cisdUpUsed = false; }
+   if((nLo || st.bearBOS || st.bearCHoCH) && !isna(g_cx.cisdDnOpen))   { g_sx.cisdDnRef = g_cx.cisdDnOpen; g_sx.cisdDnRefBar = g_cx.cisdDnBar; g_sx.cisdDnUsed = false; }
    bool swOkUp = !i_cisdSweep || (g_cx.sweptHighBar >= 0 && g_bi - g_cx.sweptHighBar <= i_armBars);
    bool swOkDn = !i_cisdSweep || (g_cx.sweptLowBar  >= 0 && g_bi - g_cx.sweptLowBar  <= i_armBars);
    st.cisdBear = !g_sx.cisdUpUsed && !isna(g_sx.cisdUpRef) && close < g_sx.cisdUpRef && swOkUp;
@@ -1617,8 +1712,10 @@ void FvgEngine(const double aV, const bool drawOn, const bool keepMit)
    }
    while(ArraySize(g_fvgs) > i_maxFvg)
    {
-      BoxDel(g_fvgs[0].bx);
-      ARemove(g_fvgs, 0);
+      int w = 0;                              // mitigated gaps go first, then the oldest
+      for(int i = 0; i < ArraySize(g_fvgs); i++) if(g_fvgs[i].mitigated) { w = i; break; }
+      BoxDel(g_fvgs[w].bx);
+      ARemove(g_fvgs, w);
    }
 }
 
@@ -1690,6 +1787,7 @@ void Resolve(const int i, const string res)
 {
    g_lv[i].done   = true;
    g_lv[i].result = res;
+   if(res != "EXPIRED") g_lv[i].lastTouch = g_bi;      // the finished level stays i_extLB x 4 bars from here
    if(g_lv[i].ln != "")
    {
       LineSetRay(g_lv[i].ln, false);
@@ -1715,7 +1813,7 @@ bool AddLevel(const double aV, const double price, const int idx, const bool isH
             g_lv[i].kind      = isHigh ? "EQH" : "EQL";
             g_lv[i].touches  += 1;
             g_lv[i].lastTouch = g_bi;
-            g_lv[i].price     = (g_lv[i].price + price) * 0.5;
+            g_lv[i].price     = isHigh ? MathMax(g_lv[i].price, price) : MathMin(g_lv[i].price, price);      // the pool is swept when its outer swing is taken
             g_lv[i].pooled    = true;
             if(g_lv[i].ln != "")
             {
@@ -1773,6 +1871,7 @@ void LiqEngine(const double aV, const double swH, const double swL, const double
    }
    int n = ArraySize(g_lv);
    double scanD = aV * i_nearZone;
+   int rkA = -1, rkH = -1, rkL = -1;          // name / price of the most important level swept on this bar: 2 PD / PW / SES, 1 qualified, 0 plain
    for(int i = n - 1; i >= 0; i--)
    {
       if(g_lv[i].done)
@@ -1785,7 +1884,7 @@ void LiqEngine(const double aV, const double swH, const double swL, const double
          }
          continue;
       }
-      if(g_lv[i].idx >= g_bi) continue;
+      if(g_lv[i].idx >= g_bi && g_lv[i].kind != "SESH" && g_lv[i].kind != "SESL") continue;
       double tol   = aV * i_touchTol;
       double minGo = aV * i_runClose;
       double P = g_lv[i].price;
@@ -1851,11 +1950,11 @@ void LiqEngine(const double aV, const double swH, const double swL, const double
                ft.sweptExtLo = MathMin(nz(g_lv[i].wickX, low), low);
                if(qual) { ft.sweptLowQ = true; g_cx.sweptLowBar = g_bi; }
             }
-            ft.sweptKind = LvlText(i);
-            if(g_lv[i].isHigh) { ft.sweptKindHi = LvlText(i); ft.sweptPriceHi = g_lv[i].price; }
-            else               { ft.sweptKindLo = LvlText(i); ft.sweptPriceLo = g_lv[i].price; }
-            ft.sweptPrice = g_lv[i].price;
-            ft.sweptMajor = ft.sweptMajor || g_lv[i].pooled || k == "PDH" || k == "PDL" || k == "PWH" || k == "PWL";
+            int rk = QualKind(k) ? 2 : qual ? 1 : 0;
+            if(rk >= rkA) { rkA = rk; ft.sweptKind = LvlText(i); ft.sweptPrice = g_lv[i].price; }
+            if(g_lv[i].isHigh) { if(rk >= rkH) { rkH = rk; ft.sweptKindHi = LvlText(i); ft.sweptPriceHi = g_lv[i].price; } }
+            else if(rk >= rkL) { rkL = rk; ft.sweptKindLo = LvlText(i); ft.sweptPriceLo = g_lv[i].price; }
+            ft.sweptMajor = ft.sweptMajor || g_lv[i].pooled || QualKind(k);
          }
          if(g_lv[i].result == "RUN")
          {
@@ -1866,6 +1965,10 @@ void LiqEngine(const double aV, const double swH, const double swL, const double
       }
       else
       {
+         bool twin = false;                   // the same price already counted (PDH on top of the swing that made it)
+         for(int q = i + 1; q < ArraySize(g_lv) && !twin; q++)
+            twin = !g_lv[q].done && g_lv[q].isHigh == g_lv[i].isHigh && (g_lv[q].price > close) == (P > close) && MathAbs(g_lv[q].price - close) <= scanD && MathAbs(g_lv[q].price - P) <= aV * i_eqTol;
+         if(twin) continue;
          if(g_lv[i].isHigh && g_lv[i].price > close && g_lv[i].price - close <= scanD) ft.bslAbove++;
          if(!g_lv[i].isHigh && g_lv[i].price < close && close - g_lv[i].price <= scanD) ft.sslBelow++;
       }
@@ -1873,9 +1976,12 @@ void LiqEngine(const double aV, const double swH, const double swL, const double
    // §M4 eviction
    while(ArraySize(g_lv) > i_maxLevels)
    {
-      int wIdx = 0;
+      int wIdx = -1;                          // finished levels go first (oldest first), then the oldest plain swing
       for(int i = 0; i < ArraySize(g_lv); i++)
-         if(g_lv[i].done || (!g_lv[i].pooled && (g_lv[i].kind == "BSL" || g_lv[i].kind == "SSL"))) { wIdx = i; break; }
+         if(g_lv[i].done && (wIdx < 0 || g_lv[i].lastTouch < g_lv[wIdx].lastTouch)) wIdx = i;
+      for(int i = 0; i < ArraySize(g_lv) && wIdx < 0; i++)
+         if(!g_lv[i].pooled && (g_lv[i].kind == "BSL" || g_lv[i].kind == "SSL")) wIdx = i;
+      if(wIdx < 0) wIdx = 0;
       LineDel(g_lv[wIdx].ln);
       TextDel(g_lv[wIdx].lb);
       ARemove(g_lv, wIdx);
@@ -2035,14 +2141,18 @@ void ZonesEngine(const double aV, const double swH, const double swL, const bool
       if(off >= 1 && off < 490)
       {
          int n0 = ArraySize(g_zones);
+         int kz = -1;                         // pivot nearest to the leg origin (live, not flipped)
+         for(int i = 0; i < n0; i++)
+            if(g_zones[i].kind == "SR" && g_zones[i].bull == isBull && g_zones[i].kl == 0 && !g_zones[i].broken && !g_zones[i].flipped &&
+               MathAbs(g_zones[i].idx - oIdx) <= i_swingLen && (kz < 0 || MathAbs(g_zones[i].idx - oIdx) < MathAbs(g_zones[kz].idx - oIdx))) kz = i;
          for(int i = 0; i < n0; i++)
          {
-            if(g_zones[i].kind == "SR" && g_zones[i].bull == isBull && g_zones[i].kl == 0 && g_zones[i].idx >= oIdx - i_swingLen && g_zones[i].idx <= oIdx + i_swingLen)
+            if(i == kz)
             {
                int sc = 1;
                sc += mvFvg >= 1 ? 1 : 0;
                sc += mvStrong ? 1 : 0;
-               sc += HiddenInterest(g_zones[i].top, g_zones[i].bottom, oIdx) ? 1 : 0;
+               sc += HiddenInterest(g_zones[i].top, g_zones[i].bottom, g_zones[i].idx) ? 1 : 0;
                sc += (i_klVol && vOk) ? 1 : 0;
                g_zones[i].kl = sc;
                g_zones[i].depStrong = mvStrong;
@@ -2099,7 +2209,10 @@ void ZonesEngine(const double aV, const double swH, const double swL, const bool
             }
             else
             {
-               bool selfMit = isBull ? H(obOff) > fvgLvl : L(obOff) < fvgLvl;
+               bool selfMit = true;                // valid as soon as one gap of the window is clear of the OB wick
+               for(int q = 0; q < ArraySize(g_fvgs) && selfMit; q++)
+                  if(g_fvgs[q].isBull == isBull && g_fvgs[q].idx >= obIdx && g_fvgs[q].idx <= obIdx + 3)
+                     selfMit = isBull ? H(obOff) > g_fvgs[q].bottom : L(obOff) < g_fvgs[q].top;
                if(selfMit)
                {
                   if(isBull) { ft.evtUp = "T3 invalid"; ft.tipUp = "OB wick mitigated its own FVG (Type 3) — not plotted."; }
@@ -2218,6 +2331,7 @@ void ZonesEngine(const double aV, const double swH, const double swL, const bool
          continue;
       }
       if(g_zones[i].idx >= g_bi) continue;
+      if(g_zones[i].lastTouch == g_bi && (g_zones[i].kind == "OB" || g_zones[i].kind == "RCB")) continue;   // born on this bar: not a retest yet
       if(i_rjbRule == RJR_ICT && g_zones[i].kind == "RJB")
       {
          bool b9 = g_zones[i].bull;
@@ -2267,16 +2381,17 @@ void ZonesEngine(const double aV, const double swH, const double swL, const bool
          {
             if(g_zones[i].kind == "SR" && !g_zones[i].flipped)
             {
-               g_zones[i].bull = false; g_zones[i].flipped = true; g_zones[i].touches = 0; g_zones[i].sweepReq = false;
+               g_zones[i].bull = false; g_zones[i].prop = false; g_zones[i].flipped = true; g_zones[i].touches = 0; g_zones[i].sweepReq = false;
                ZReset(i); changed = true;
                if(g_zones[i].kl >= 4) { ft.evtDn = "FLIP S→R"; ft.tipDn = "Support broken on close — same wick zone now acts as resistance (§6.3)."; }
             }
             else if(g_zones[i].kind == "OB")
             {
-               g_zones[i].kind = "BRK"; g_zones[i].bull = false; g_zones[i].touches = 0; g_zones[i].tapped = false; g_zones[i].sweepReq = false;
+               g_zones[i].kind = "BRK"; g_zones[i].cfAt = g_bi; g_zones[i].bull = false; g_zones[i].touches = 0; g_zones[i].tapped = false; g_zones[i].sweepReq = false; g_zones[i].prop = false;
                ZReset(i); changed = true;
                ft.evtDn = "BRK▼"; ft.tipDn = "Bullish OB broken on close → bearish Breaker Block (§6.7).";
                if(!onBrk && g_zones[i].bx != "") { BoxDel(g_zones[i].bx); g_zones[i].bx = ""; }
+               if(onBrk && g_zones[i].bx == "") g_zones[i].bx = BoxNew(XB(g_zones[i].idx), g_zones[i].top, g_bi, g_zones[i].bottom, ZColor(i), i_boxT, ZText(i), true);
             }
             else { g_zones[i].broken = true; g_zones[i].brokenAt = g_bi; changed = true; }
          }
@@ -2300,7 +2415,7 @@ void ZonesEngine(const double aV, const double swH, const double swL, const bool
          else if(g_zones[i].fiftyHit && g_zones[i].touches >= 1 && !g_zones[i].prop && ft.newBullFvg && g_bi - g_zones[i].lastTouch <= i_propWin &&
                  low - g_zones[i].top >= i_propImp * aV && low - g_zones[i].top <= i_propImp * aV * 3)
          {
-            g_zones[i].prop = true; g_zones[i].touches = 0; g_zones[i].tapped = false; g_zones[i].sweepReq = false;
+            g_zones[i].prop = true; if(g_zones[i].kind != "RJB") g_zones[i].cfAt = g_bi; g_zones[i].touches = 0; g_zones[i].tapped = false; g_zones[i].sweepReq = false;
             ZReset(i); changed = true;
             ft.newProp = true; ft.evtUp = "PROP▲";
             ft.tipUp = "Propulsion Block: price used this zone for a strong move, returned, and departed again with an imbalance. Trade the NEXT tap of its 50% (§6.9).";
@@ -2316,16 +2431,17 @@ void ZonesEngine(const double aV, const double swH, const double swL, const bool
          {
             if(g_zones[i].kind == "SR" && !g_zones[i].flipped)
             {
-               g_zones[i].bull = true; g_zones[i].flipped = true; g_zones[i].touches = 0; g_zones[i].sweepReq = false;
+               g_zones[i].bull = true; g_zones[i].prop = false; g_zones[i].flipped = true; g_zones[i].touches = 0; g_zones[i].sweepReq = false;
                ZReset(i); changed = true;
                if(g_zones[i].kl >= 4) { ft.evtUp = "FLIP R→S"; ft.tipUp = "Resistance broken on close — same wick zone now acts as support (§6.3)."; }
             }
             else if(g_zones[i].kind == "OB")
             {
-               g_zones[i].kind = "BRK"; g_zones[i].bull = true; g_zones[i].touches = 0; g_zones[i].tapped = false; g_zones[i].sweepReq = false;
+               g_zones[i].kind = "BRK"; g_zones[i].cfAt = g_bi; g_zones[i].bull = true; g_zones[i].touches = 0; g_zones[i].tapped = false; g_zones[i].sweepReq = false; g_zones[i].prop = false;
                ZReset(i); changed = true;
                ft.evtUp = "BRK▲"; ft.tipUp = "Bearish OB broken on close → bullish Breaker Block (§6.7).";
                if(!onBrk && g_zones[i].bx != "") { BoxDel(g_zones[i].bx); g_zones[i].bx = ""; }
+               if(onBrk && g_zones[i].bx == "") g_zones[i].bx = BoxNew(XB(g_zones[i].idx), g_zones[i].top, g_bi, g_zones[i].bottom, ZColor(i), i_boxT, ZText(i), true);
             }
             else { g_zones[i].broken = true; g_zones[i].brokenAt = g_bi; changed = true; }
          }
@@ -2349,7 +2465,7 @@ void ZonesEngine(const double aV, const double swH, const double swL, const bool
          else if(g_zones[i].fiftyHit && g_zones[i].touches >= 1 && !g_zones[i].prop && ft.newBearFvg && g_bi - g_zones[i].lastTouch <= i_propWin &&
                  g_zones[i].bottom - high >= i_propImp * aV && g_zones[i].bottom - high <= i_propImp * aV * 3)
          {
-            g_zones[i].prop = true; g_zones[i].touches = 0; g_zones[i].tapped = false; g_zones[i].sweepReq = false;
+            g_zones[i].prop = true; if(g_zones[i].kind != "RJB") g_zones[i].cfAt = g_bi; g_zones[i].touches = 0; g_zones[i].tapped = false; g_zones[i].sweepReq = false;
             ZReset(i); changed = true;
             ft.newProp = true; ft.evtDn = "PROP▼";
             ft.tipDn = "Propulsion Block: price used this zone for a strong move, returned, and departed again with an imbalance. Trade the NEXT tap of its 50% (§6.9).";
@@ -2378,7 +2494,7 @@ void ZonesEngine(const double aV, const double swH, const double swL, const bool
       }
       if(g_zones[i].broken && g_zones[i].bx != "") BoxSetRight(g_zones[i].bx, g_bi);
       if(changed) ZStyle(i);
-      if(!g_zones[i].tapped && g_bi - g_zones[i].idx > i_zoneAge)
+      if(!g_zones[i].tapped && g_bi - MathMax(g_zones[i].idx, g_zones[i].cfAt) > i_zoneAge)      // a breaker / propulsion zone starts a new life
       {
          BoxDel(g_zones[i].bx);
          ARemove(g_zones, i);
@@ -2412,6 +2528,7 @@ void HtfEngine(const bool isNew, const double o1, const double h1, const double 
    if(isNew && !isna(c1))
    {
       g_cx.hBarCount++;
+      g_cx.hLegHi = MathMax(nz(g_cx.hLegHi, h1), h1); g_cx.hLegLo = MathMin(nz(g_cx.hLegLo, l1), l1);
       if(!isna(h3) && l1 > h3) { g_sx.hFvgBT = l1; g_sx.hFvgBB = h3; g_sx.hFvgBBar = g_cx.hBarCount; }
       if(!isna(l3) && h1 < l3) { g_sx.hFvgST = l3; g_sx.hFvgSB = h1; g_sx.hFvgSBar = g_cx.hBarCount; }
       if(!isna(g_sx.hFvgBB) && g_cx.hBarCount - g_sx.hFvgBBar > 50) { g_sx.hFvgBT = NA; g_sx.hFvgBB = NA; }
@@ -2431,19 +2548,19 @@ void HtfEngine(const bool isNew, const double o1, const double h1, const double 
       bool chDnH = g_cx.hTrend == "BULL" && ((!isna(protL) && c1 < protL) || (sBrk && lhH));
       if(dispH)
       {
-         if(chUpH)                              { g_cx.hTrend = "BULL"; g_cx.hMajorLow = g_cx.hCurLow; }
-         else if(chDnH)                         { g_cx.hTrend = "BEAR"; g_cx.hMajorHigh = g_cx.hCurHigh; }
-         else if(bBrk && g_cx.hTrend != "BEAR")   { g_cx.hTrend = "BULL"; g_cx.hMajorLow = g_cx.hCurLow; }
-         else if(sBrk && g_cx.hTrend != "BULL")   { g_cx.hTrend = "BEAR"; g_cx.hMajorHigh = g_cx.hCurHigh; }
+         if(chUpH)                              { g_cx.hTrend = "BULL"; g_cx.hMajorLow = g_cx.hLegLo; }
+         else if(chDnH)                         { g_cx.hTrend = "BEAR"; g_cx.hMajorHigh = g_cx.hLegHi; }
+         else if(bBrk && g_cx.hTrend != "BEAR")   { g_cx.hTrend = "BULL"; g_cx.hMajorLow = g_cx.hLegLo; }
+         else if(sBrk && g_cx.hTrend != "BULL")   { g_cx.hTrend = "BEAR"; g_cx.hMajorHigh = g_cx.hLegHi; }
       }
       if(!isna(ph))
       {
-         g_cx.hPrevHigh = g_cx.hCurHigh; g_cx.hCurHigh = ph; g_cx.hHiBroken = false;
+         g_cx.hPrevHigh = g_cx.hCurHigh; g_cx.hCurHigh = ph; g_cx.hLegHi = ph; g_cx.hHiBroken = false;
          if(g_cx.hTrend == "BEAR" && isna(g_cx.hMajorHigh)) g_cx.hMajorHigh = ph;
       }
       if(!isna(pl))
       {
-         g_cx.hPrevLow = g_cx.hCurLow; g_cx.hCurLow = pl; g_cx.hLoBroken = false;
+         g_cx.hPrevLow = g_cx.hCurLow; g_cx.hCurLow = pl; g_cx.hLegLo = pl; g_cx.hLoBroken = false;
          if(g_cx.hTrend == "BULL" && isna(g_cx.hMajorLow)) g_cx.hMajorLow = pl;
       }
    }
@@ -2643,16 +2760,17 @@ Sig MakeSig(const string trendStr, const string name, const int tier, const stri
       g.note  = "LIMIT @ candle 50% · ";
    }
    double m10px = isLong ? ft.sweptPriceLo : ft.sweptPriceHi;
-   if(name == "M10" && i_entryMode != ME_IMM && !isna(m10px))
+   if(name == "M10" && i_entryMode == ME_RETEST && !isna(m10px))
    {
       g.entry = m10px;
-      g.note  = i_entryMode == ME_RETEST ? "RETEST limit @ swept level · " : "BOTH: immediate + retest limit @ level · ";
+      g.note  = "RETEST limit @ swept level · ";
    }
    if(!isna(lim))
    {
       g.entry = lim;
       g.note  = "MSS → FVG limit · ";
    }
+   if(isna(lim) && (isLong ? g.entry > close : g.entry < close)) { g.entry = close; g.note = ""; }      // a limit beyond the market = market entry
    g.sl = Stop(isLong, aV, g.entry, x);
    double risk = MathAbs(g.entry - g.sl);
    double minR = MathMax(MathMax(_Point * i_minRiskT, aV * i_minRiskA), risk <= 0 ? aV * 0.5 : 0.0);
@@ -2668,10 +2786,12 @@ Sig MakeSig(const string trendStr, const string name, const int tier, const stri
       g.tp2 = isLong ? g.tp1 + risk : g.tp1 - risk;
       g.tp3 = isLong ? g.tp2 + risk : g.tp2 - risk;
       g.tgt = "FIXED-R";
+      if(g.entry != close && (isLong ? g.tp1 <= high : g.tp1 >= low)) okRR = false;      // a limit: TP1 must still be ahead of this bar
    }
    else
    {
       double need = risk * i_minRR;
+      if(g.entry != close) need = MathMax(need, isLong ? high - g.entry : g.entry - low);      // a limit: TP1 must still be ahead of this bar
       double cap  = risk * i_maxRR;
       double tpA  = NearestOpp(isLong, g.entry, need, 1.0e10);
       if(isna(tpA) && g.entry != close && name == "M10")
@@ -2736,7 +2856,7 @@ Sig MakeSig(const string trendStr, const string name, const int tier, const stri
 string Ident(const Sig &g)
 {
    ZS zz; if(g.dir == 1) zz = ft.zb; else zz = ft.zs;
-   double anc = zz.kind != "" ? (zz.top + zz.bottom) * 0.5 : nz(g.dir == 1 ? ft.sweptPriceLo : ft.sweptPriceHi, 0.0);
+   double anc = zz.kind != "" ? (zz.top + zz.bottom) * 0.5 : nz(g.dir == 1 ? ft.sweptPriceLo : ft.sweptPriceHi, g.entry);
    return g.name + (g.dir == 1 ? "L" : "S") + zz.kind + DoubleToString(anc, _Digits);
 }
 
@@ -2744,7 +2864,9 @@ string GradeTxt(const int sc) { return sc >= i_gradeAp ? "A+" : sc >= i_gradeA ?
 
 void Bid(Best &b, const bool cond, const string name, const int sc, const string note)
 {
-   if(cond && sc > b.s) { b.n = name; b.s = sc; b.t = note; }
+   if(!cond) return;
+   if(b.noCont && IsCont(name)) { b.blk = true; return; }
+   if(sc > b.s) { b.n = name; b.s = sc; b.t = note; }
 }
 void AddTag(Tag &x, const int rank, const bool cond, const string tag, const string tip, const color col)
 {
@@ -2818,7 +2940,43 @@ string AlertMsg(const Sig &g, const string bias)
 //+------------------------------------------------------------------+
 //| data-window buffers                                              |
 //+------------------------------------------------------------------+
-double B0[], B1[], B2[], B3[], B4[], B5[], B6[], B7[], B8[], B9[], B10[], B11[], B12[], B13[], B14[], B15[], B16[];
+double B0[], B1[], B2[], B3[], B4[], B5[], B6[], B7[], B8[], B9[], B10[], B11[], B12[], B13[], B14[], B15[], B16[], B17[], B18[], B19[];
+
+// VWAP of closed bars since the anchor: typical price x tick volume. Prices are summed as distance from the first one (precision).
+double vwB = NA, vwV = 0, vwP = 0, vwQ = 0; int vwN = 0; bool vwOn = false; string vwTx = "";
+void VwReset() { vwB = NA; vwV = 0; vwP = 0; vwQ = 0; vwN = 0; vwOn = false; }
+void VwStep(const int i)
+{
+   B17[i] = EMPTY_VALUE; B18[i] = EMPTY_VALUE; B19[i] = EMPTY_VALUE;
+   int ps = PeriodSeconds();
+   if(i_vw == VW_OFF || ps > 3600 || i < 1 || (i_vw == VW_NY && 1800 % ps != 0)) return;
+   long d0 = (long)gT[i] / 86400, d1 = (long)gT[i - 1] / 86400;
+   bool a = false;
+   if(i_vw == VW_DAY)       a = d0 != d1;
+   else if(i_vw == VW_WEEK) a = (d0 + 4) / 7 != (d1 + 4) / 7;          // Sunday 00:00
+   else
+   {
+      bool in0 = InSess(MinuteOfDay(gT[i], TZ_NY), 570, 1020);
+      a = in0 && (d0 != d1 || !InSess(MinuteOfDay(gT[i - 1], TZ_NY), 570, 1020));
+      if(!in0) { VwReset(); return; }
+   }
+   if(a) { VwReset(); vwOn = true; vwB = (gH[i] + gL[i] + gC[i]) / 3.0; }
+   if(!vwOn) return;                                  // history starts inside a period: wait for the first real anchor
+   double v = MathMax(gV[i], 1.0), p = (gH[i] + gL[i] + gC[i]) / 3.0 - vwB;
+   vwV += v; vwP += v * p; vwQ += v * p * p; vwN++;
+   if(a || vwN * ps < 1800) return;                   // first 30 minutes (at least the first bar) stay empty: this also breaks the line between periods
+   double m = vwP / vwV, sd = MathSqrt(MathMax(vwQ / vwV - m * m, 0.0));
+   B17[i] = vwB + m;
+   if(i_vwBand) { B18[i] = vwB + m + sd; B19[i] = vwB + m - sd; }
+}
+void VwLabel()
+{
+   double y = i_vwLbl && g_last > 0 && B17[g_last - 1] != EMPTY_VALUE ? B17[g_last - 1] : NA;      // g_last = forming bar: always empty
+   if(isna(y)) { TextDel(vwTx); vwTx = ""; return; }
+   if(vwTx == "") vwTx = TextNew(g_last + 1, y, "", i_vwCol, ANCHOR_LEFT, i_vwFs, "");
+   ObjectMove(0, vwTx, 0, X2T(g_last + 1), y);
+   TextSet(vwTx, (i_vw == VW_DAY ? "VWAP D " : i_vw == VW_NY ? "VWAP NY " : "VWAP W ") + fmtPx(y));
+}
 
 bool IsCont(const string n)
 {
@@ -2877,7 +3035,7 @@ bool   ixK[6];                   // concept active this bar: RB / HC / CISD bull
 bool   ixOn = false;
 int    ixPbU = -1, ixPbD = -1;   // pullback bars (Hidden CHoCH arm)
 int    ixClU = -999, ixClD = -999;   // CISD reference bar already used (one CISD per delivery leg)
-int    ixDispB = -999, ixDispS = -999; bool ixDfvgB = false, ixDfvgS = false;
+int    ixDispB = -999, ixDispS = -999, ixDfvgB = -999, ixDfvgS = -999;      // last displacement / last one that left an FVG
 double ixHobBT = NA, ixHobBB = NA, ixHobST = NA, ixHobSB = NA;   // last HTF order block per side (filter A)
 int    ixSide = 0, ixBar = -999, ixBest = 0;
 bool   ixOpen = false;
@@ -2914,7 +3072,7 @@ void IxReset()
    ArrayFree(ixS); ArrayFree(ixSeen); ArrayFree(ixMk); ArrayFree(ixOldBx); ArrayFree(ixOldLn);
    for(int k = 0; k < 6; k++) ixK[k] = false;
    ixPbU = -1; ixPbD = -1; ixClU = -999; ixClD = -999;
-   ixDispB = -999; ixDispS = -999; ixDfvgB = false; ixDfvgS = false;
+   ixDispB = -999; ixDispS = -999; ixDfvgB = -999; ixDfvgS = -999;
    ixHobBT = NA; ixHobBB = NA; ixHobST = NA; ixHobSB = NA;
    ixSide = 0; ixBar = -999; ixBest = 0; ixOpen = false;
    ixE = NA; ixSL = NA; ixTP1 = NA; ixTP2 = NA; ixTP3 = NA;
@@ -3007,7 +3165,7 @@ bool IxFlt(const bool bull, const int k, const int win)
                   : (ft.htfRejBear || ft.htfSweepUp || ft.inHtfFvgS || ft.htfManipBear || inOb);
    }
    if(k == 1) return bull ? (ixDispB >= 0 && g_bi - ixDispB <= win) : (ixDispS >= 0 && g_bi - ixDispS <= win);
-   if(k == 2) return bull ? (ixDfvgB && g_bi - ixDispB <= win) : (ixDfvgS && g_bi - ixDispS <= win);
+   if(k == 2) return bull ? (ixDfvgB >= 0 && g_bi - ixDfvgB <= win) : (ixDfvgS >= 0 && g_bi - ixDfvgS <= win);
    if(k == 3) return bull ? (ft.atBullFvg || (g_cx.bullFvgBar >= 0 && g_bi - g_cx.bullFvgBar <= 3))
                           : (ft.atBearFvg || (g_cx.bearFvgBar >= 0 && g_bi - g_cx.bearFvgBar <= 3));
    return bull ? (g_cx.sweptLowBar >= 0 && g_bi - g_cx.sweptLowBar <= win) : (g_cx.sweptHighBar >= 0 && g_bi - g_cx.sweptHighBar <= win);
@@ -3141,7 +3299,7 @@ void PdAdd(PdA &a[], int &n, const bool bull, const double top, const double bot
       double iv = MathMin(top, a[i].top) - MathMax(bot, a[i].bot), hs = MathMin(top - bot, a[i].top - a[i].bot);
       if(iv >= 0 && iv >= 0.5 * hs && MathMax(top, a[i].top) - MathMin(bot, a[i].bot) <= i_zoneMaxH * aV)
       {
-         if(StringFind(a[i].nm, nm) < 0 && StringLen(a[i].nm) < 12) a[i].nm += "+" + nm;
+         if(StringFind(a[i].nm, nm) < 0 && (StringLen(a[i].nm) < 12 || StringFind(nm, g_htfName) == 0)) a[i].nm += "+" + nm;
          a[i].top = MathMax(top, a[i].top); a[i].bot = MathMin(bot, a[i].bot);
          a[i].d = bull ? MathMax(c - a[i].top, 0.0) : MathMax(a[i].bot - c, 0.0);
          for(int k = i; k > 0 && a[k].d < a[k - 1].d; k--) { PdA t = a[k]; a[k] = a[k - 1]; a[k - 1] = t; }
@@ -3237,8 +3395,9 @@ void PdAlert(const double aV)
    for(int s = 0; s < 2; s++)
    {
       bool bull = s == 0;
-      for(int i = 0; i < (pdPrvBar == g_bi - 1 ? pdPrvN[s] : 0); i++)      // a list from an older bar is stale
-         if(pdPrv[s][i].ok == 2 && pdPrv[s][i].d > 0 && StringFind(pdPrv[s][i].nm, g_htfName) >= 0 && (bull ? L(0) <= pdPrv[s][i].top && C(0) >= pdPrv[s][i].bot : H(0) >= pdPrv[s][i].bot && C(0) <= pdPrv[s][i].top))
+      for(int i = 0; i < (pdPrvBar == g_bi - 1 ? pdPrvN[s] : 0); i++)      // a list from an older bar is stale; touched in the last 12 bars = already reported
+         if(pdPrv[s][i].ok == 2 && pdPrv[s][i].d > 0 && StringFind(pdPrv[s][i].nm, g_htfName) >= 0 &&
+            (bull ? L(0) <= pdPrv[s][i].top && C(0) >= pdPrv[s][i].bot && LowestL(12, 1) > pdPrv[s][i].top : H(0) >= pdPrv[s][i].bot && C(0) <= pdPrv[s][i].top && HighestH(12, 1) < pdPrv[s][i].bot))
          { Notify(_Symbol + " PD array reached: " + (bull ? "buy " : "sell ") + pdPrv[s][i].nm + " " + fmtPx(pdPrv[s][i].bot) + "-" + fmtPx(pdPrv[s][i].top) + " | leg + " + g_htfName + (bull ? " discount" : " premium") + " | TF " + TfName((ENUM_TIMEFRAMES)Period())); break; }
       PdA a[];
       pdPrvN[s] = PdList(bull, a, aV);
@@ -3272,6 +3431,12 @@ void IxFire(const bool bull, const int &ids[], const double aV)
    sl = bull ? sl - aV * 0.1 : sl + aV * 0.1;
    double risk = bull ? ent - sl : sl - ent;
    if(isna(risk) || risk <= 0) return;
+   for(int q = 0; q < ArraySize(ids); q++)      // a wick may have run past the reference since the setup was found: the stop goes beyond it
+   {
+      int nb = MathMin(g_bi - ixS[ids[q]].at + 1, 5000);
+      sl = bull ? MathMin(sl, LowestL(nb, 0) - aV * 0.1) : MathMax(sl, HighestH(nb, 0) + aV * 0.1);
+   }
+   risk = bull ? ent - sl : sl - ent;
    double mnR = MathMax(_Point * i_minRiskT, aV * i_minRiskA);
    if(risk < mnR) { risk = mnR; sl = bull ? ent - risk : ent + risk; }
    for(int q = 0; q < ArraySize(ids); q++) IxEnd(ids[q], false);     // one signal per structure
@@ -3523,8 +3688,8 @@ void IxRun(const double aV, const string preTrend, const bool newHtf, const doub
    // displacement memory (filter B): strong BOS leg, or a wide-body candle (previous bar) that left an FVG now
    double r1 = H(1) - L(1);
    bool big1 = r1 >= 1.2 * aV && MathAbs(C(1) - O(1)) >= 0.6 * r1;
-   if(ft.dispBull || (big1 && ft.newBullFvg)) { ixDispB = g_bi; ixDfvgB = big1 && ft.newBullFvg; }
-   if(ft.dispBear || (big1 && ft.newBearFvg)) { ixDispS = g_bi; ixDfvgS = big1 && ft.newBearFvg; }
+   if(ft.dispBull || (big1 && ft.newBullFvg)) { ixDispB = g_bi; if(big1 && ft.newBullFvg) ixDfvgB = g_bi; }
+   if(ft.dispBear || (big1 && ft.newBearFvg)) { ixDispS = g_bi; if(big1 && ft.newBearFvg) ixDfvgS = g_bi; }
 
    // ---- 1 · Reclaimed Block = the engine's RCB zone: CHoCH (LH broken up / HL broken down) -> LL / HH candle,
    //          50% fib of the leg (discount / premium, input "Reclaimed: enforce 50% fib") -> wait for the retest
@@ -3674,11 +3839,21 @@ void IxRun(const double aV, const string preTrend, const bool newHtf, const doub
 string IxTxt()
 {
    int now = g_lastDone >= 0 ? g_lastDone : g_bi;
-   if(ixSide != 0 && ixBar >= ixEvBar)
-      return ixName + (ixSide == 1 ? " BUY @ " : " SELL @ ") + fmtPx(ixE) + " · SL " + fmtPx(ixSL) + " · TP " + fmtPx(ixTP1) + " / " + fmtPx(ixTP2) +
-             " / " + fmtPx(ixTP3) + " · " + ixState + " · " + IntegerToString(now - ixBar) + "b ago";
-   if(ixEvT != "") return ixEvT + " · " + IntegerToString(now - ixEvBar) + "b ago · waiting retest";
+   if(ixSide != 0)
+      return ixName + (ixSide == 1 ? " BUY @ " : " SELL @ ") + fmtPx(ixE) + " · " + ixState + " · " + IntegerToString(now - ixBar) + "b ago";
    return "—";
+}
+// second row: a newer setup event with its real state, else the levels of the last signal (an OBJ_LABEL shows 63 characters at most)
+string IxTxt2()
+{
+   int now = g_lastDone >= 0 ? g_lastDone : g_bi;
+   if(ixEvT != "" && (ixSide == 0 || ixEvBar > ixBar))
+   {
+      int s = 0;
+      for(int i = 0; i < ArraySize(ixS); i++) if(ixS[i].at == ixEvBar && (ixS[i].st == 1 || ixS[i].st == 2)) s = MathMax(s, ixS[i].st);
+      return ixEvT + " · " + IntegerToString(now - ixEvBar) + "b ago · " + (s == 2 ? "waiting confirm" : s == 1 ? "waiting retest" : "ended");
+   }
+   return ixSide == 0 ? "—" : "SL " + fmtPx(ixSL) + " · TP " + fmtPx(ixTP1) + " / " + fmtPx(ixTP2) + " / " + fmtPx(ixTP3);
 }
 
 //+------------------------------------------------------------------+
@@ -3718,6 +3893,8 @@ void ProcessBar(const int i)
    int wk = FeedIdx(fW1, t0), wkp = FeedIdx(fW1, tp);
    double pdhRaw = dk >= 1 ? fD1.r[dk - 1].high : NA;
    double pdlRaw = dk >= 1 ? fD1.r[dk - 1].low  : NA;
+   // GMT+0 servers: the short Sunday candle belongs to the last session before it (crypto has a Saturday candle: untouched)
+   if(dk >= 2 && DowOf(fD1.r[dk - 1].time) == 0 && DowOf(fD1.r[dk - 2].time) != 6) { pdhRaw = MathMax(pdhRaw, fD1.r[dk - 2].high); pdlRaw = MathMin(pdlRaw, fD1.r[dk - 2].low); }
    double pwhRaw = wk >= 1 ? fW1.r[wk - 1].high : NA;
    double pwlRaw = wk >= 1 ? fW1.r[wk - 1].low  : NA;
    bool newDay  = i_showPD && intra && i > 0 && dk >= 0 && dk != dkp;
@@ -3726,12 +3903,14 @@ void ProcessBar(const int i)
    int mT = MinuteOfDay(t0, i_ssnTz), mP = MinuteOfDay(tp, i_ssnTz);
    bool inAsia  = ssnIntra && InSess(mT, ssA0, ssA1);
    bool inAsiaP = ssnIntra && i > 0 && InSess(mP, ssA0, ssA1);
-   bool inLon   = ssnIntra && InSess(mT, ssL0, ssL1);
-   bool inNY    = ssnIntra && InSess(mT, ssN0, ssN1);
+   bool inLon   = ssnIntra && SsHit(mT, ssL0, ssL1);
+   bool inNY    = ssnIntra && SsHit(mT, ssN0, ssN1);
    bool asiaEnd = ssnIntra && !inAsia && inAsiaP;
-   bool nyMid   = ssnIntra && InSess(MinuteOfDay(t0, TZ_NY), 0, 5);
-   bool nyMidP  = ssnIntra && i > 0 && InSess(MinuteOfDay(tp, TZ_NY), 0, 5);
+   int  nyW     = MathMax(5, PeriodSeconds() / 60);            // H2 and above: no bar opens at 00:00, take the first one after it
+   bool nyMid   = ssnIntra && InSess(MinuteOfDay(t0, TZ_NY), 0, nyW);
+   bool nyMidP  = ssnIntra && i > 0 && InSess(MinuteOfDay(tp, TZ_NY), 0, nyW);
    if(nyMid && !nyMidP) nyOpen = open;
+   VwStep(i);
 
    // ── engines ──
    ft.Reset();
@@ -3751,6 +3930,7 @@ void ProcessBar(const int i)
    {
       mv = MoveStrength(g_cx.legIdx, g_bi, atrV, st.bullBOS || st.weakBullBOS || st.internalBullBOS);
       g_cx.lastDepStrong  = mv.strong;
+      g_cx.lastDepDir     = (st.bullBOS || st.weakBullBOS || st.internalBullBOS) ? 1 : -1;
       g_cx.lastBOSBar     = g_bi;
       g_cx.lastBOSAvgBody = mv.avgBody;
    }
@@ -3846,6 +4026,11 @@ void ProcessBar(const int i)
    {
       if(g_cx.arrivalDir == 1) { if(ft.zb.kind != "") { ft.zb.arr = g_cx.arrivalStrong ? -1 : 1; ft.zb.arrMix = g_cx.arrivalMixed; } }
       else                   { if(ft.zs.kind != "") { ft.zs.arr = g_cx.arrivalStrong ? -1 : 1; ft.zs.arrMix = g_cx.arrivalMixed; } }
+      if(ft.zb.kind != "" && ft.zs.kind != "")      // both sides touched: the supply side needs its own arrival
+      {
+         Move ms = MoveStrength(g_cx.curLowIdx, g_bi, atrV, true);
+         ft.zs.arr = ms.strong ? -1 : 1; ft.zs.arrMix = ms.mixed;
+      }
       ft.retestValid = g_cx.lastBOSAvgBody > 0 && g_cx.arrivalAvgBody < g_cx.lastBOSAvgBody * i_retestBR;
    }
 
@@ -4000,6 +4185,17 @@ void ProcessBar(const int i)
    bool revBear = cd.pinBear || cd.engulfBear || cd.ifcBear || cd.manipBear;
    double mssHi = HighestH(5, 1);
    double mssLo = LowestL(5, 1);
+   if(!immMode)      // the armed zone was broken by this close
+   {
+      if(g_sx.poiDirL == 1 && g_sx.poiZb.kind != "" && close < g_sx.poiZb.bottom) g_sx.poiDirL = 0;
+      if(g_sx.poiDirS == 1 && g_sx.poiZs.kind != "" && close > g_sx.poiZs.top)    g_sx.poiDirS = 0;
+   }
+   if(!immMode)      // expire / cancel an armed POI before its zone copy is used
+   {
+      double poiBuf = atrV * 0.15;
+      if(g_sx.poiDirL == 1 && (g_bi - g_sx.poiBarL > i_poiBars || close < g_sx.poiLowL - poiBuf)) g_sx.poiDirL = 0;
+      if(g_sx.poiDirS == 1 && (g_bi - g_sx.poiBarS > i_poiBars || close > g_sx.poiHighS + poiBuf)) g_sx.poiDirS = 0;
+   }
    if(!immMode && g_sx.poiDirL == 1 && ft.zb.kind == "" && g_sx.hasPoiZb)
    { ft.zb = g_sx.poiZb; ft.atDemand = ft.zb.kind != "SR"; ft.atSupport = ft.zb.kind == "SR"; }
    if(!immMode && g_sx.poiDirS == 1 && ft.zs.kind == "" && g_sx.hasPoiZs)
@@ -4010,8 +4206,8 @@ void ProcessBar(const int i)
    bool bearTrend  = st.trend == "BEARISH";
    bool zMidB = ft.zb.kind == "" || i_zClose == ZC_OFF || close >= (i_zClose == ZC_TOP ? ft.zb.top : (ft.zb.top + ft.zb.bottom) * 0.5);
    bool zMidS = ft.zs.kind == "" || i_zClose == ZC_OFF || close <= (i_zClose == ZC_TOP ? ft.zs.bottom : (ft.zs.top + ft.zs.bottom) * 0.5);
-   bool poiArmL = !immMode && g_sx.poiDirL == 1 && g_sx.hasPoiZb && ft.zb.top == g_sx.poiZb.top && ft.zb.bottom == g_sx.poiZb.bottom;
-   bool poiArmS = !immMode && g_sx.poiDirS == 1 && g_sx.hasPoiZs && ft.zs.top == g_sx.poiZs.top && ft.zs.bottom == g_sx.poiZs.bottom;
+   bool poiArmL = !immMode && g_sx.poiDirL == 1 && g_sx.hasPoiZb && ft.zb.top == g_sx.poiZb.top && ft.zb.bottom == g_sx.poiZb.bottom && (!g_sx.poiZb.sweepReq || g_sx.poiSwL > 0);
+   bool poiArmS = !immMode && g_sx.poiDirS == 1 && g_sx.hasPoiZs && ft.zs.top == g_sx.poiZs.top && ft.zs.bottom == g_sx.poiZs.bottom && (!g_sx.poiZs.sweepReq || g_sx.poiSwS > 0);
    if(poiArmL) ft.zb.sw = g_sx.poiSwL;
    if(poiArmS) ft.zs.sw = g_sx.poiSwS;
    bool zoneOkBull = atBullZone && !ft.zb.pend && zMidB && (!fl_SwR || !ft.zb.sweepReq || ft.sweptLow || poiArmL) && (!fl_50 || ft.zb.kind == "SR" || ft.zb.fifty);
@@ -4028,9 +4224,6 @@ void ProcessBar(const int i)
    bool poiConfL = false, poiConfS = false;
    if(!immMode)
    {
-      double poiBuf = atrV * 0.15;
-      if(g_sx.poiDirL == 1 && (g_bi - g_sx.poiBarL > i_poiBars || close < g_sx.poiLowL - poiBuf)) g_sx.poiDirL = 0;
-      if(g_sx.poiDirS == 1 && (g_bi - g_sx.poiBarS > i_poiBars || close > g_sx.poiHighS + poiBuf)) g_sx.poiDirS = 0;
       bool cfUp = cd.isBull && close > g_sx.poiRefL + atrV * i_confDist && cd.bodyRatio >= i_confBody;
       bool cfDn = cd.isBear && close < g_sx.poiRefS - atrV * i_confDist && cd.bodyRatio >= i_confBody;
       if(g_sx.poiDirL == 1 && g_bi - g_sx.poiBarL >= 1 && (cfUp || ft.newBullFvg)) { poiConfL = true; g_sx.poiDirL = 0; }
@@ -4041,7 +4234,7 @@ void ProcessBar(const int i)
          g_sx.poiRefL = mssMode ? MathMax(high, mssHi) : high;
          g_sx.poiWickL = cd.dnWickRatio;
          g_sx.poiLowL = MathMin(low, nz(ft.zb.bottom, low));
-         g_sx.poiFvgL = ft.atBullFvg && ft.zb.kind == "";
+         g_sx.poiFvgL = ft.atBullFvg && !zoneOkBull;
          g_sx.poiZb = ft.zb; g_sx.hasPoiZb = true;
          g_sx.poiSwL = ft.sweptLowQ ? 2 : ft.sweptLow ? 1 : 0;
       }
@@ -4051,7 +4244,7 @@ void ProcessBar(const int i)
          g_sx.poiRefS = mssMode ? MathMin(low, mssLo) : low;
          g_sx.poiWickS = cd.upWickRatio;
          g_sx.poiHighS = MathMax(high, nz(ft.zs.top, high));
-         g_sx.poiFvgS = ft.atBearFvg && ft.zs.kind == "";
+         g_sx.poiFvgS = ft.atBearFvg && !zoneOkBear;
          g_sx.poiZs = ft.zs; g_sx.hasPoiZs = true;
          g_sx.poiSwS = ft.sweptHighQ ? 2 : ft.sweptHigh ? 1 : 0;
       }
@@ -4060,8 +4253,8 @@ void ProcessBar(const int i)
    bool trigBear = immMode ? revBear : poiConfS;
 
    // C — M10 sweep reversal
-   bool freshDispUp = g_cx.breakDir == 1  && g_bi - g_cx.breakBar <= 10 && g_cx.lastDepStrong;
-   bool freshDispDn = g_cx.breakDir == -1 && g_bi - g_cx.breakBar <= 10 && g_cx.lastDepStrong;
+   bool freshDispUp = g_cx.breakDir == 1  && g_bi - g_cx.breakBar <= 10 && g_cx.lastDepStrong && g_cx.lastDepDir == 1;
+   bool freshDispDn = g_cx.breakDir == -1 && g_bi - g_cx.breakBar <= 10 && g_cx.lastDepStrong && g_cx.lastDepDir == -1;
    bool s10raw  = en_M10 && !freshDispDn && (ft.sweptLowQ  || (ft.sweptLow  && ft.zb.kind != "" && (!ft.zb.pend || (ft.htfBias == "BULL" && ft.inDiscount)))) &&
                   cd.dnWickRatio >= i_sweepWick && close > ft.sweptPriceLo && close >= (high + low) * 0.5;
    bool s10braw = en_M10 && !freshDispUp && (ft.sweptHighQ || (ft.sweptHigh && ft.zs.kind != "" && (!ft.zs.pend || (ft.htfBias == "BEAR" && ft.inPremium)))) &&
@@ -4125,7 +4318,14 @@ void ProcessBar(const int i)
    bool s37  = en_M37 && obBull && ft.zb.idm && trigBull;
    bool s37b = en_M37 && obBear && ft.zs.idm && trigBear;
 
+   // continuation blocks are known before the bids: a blocked continuation module must not hide another bidder
+   bool pdBlkL = i_pdCont && ((pdIn && !ft.pdBeyond && ft.pdPct > i_pdDeep) || (!isna(ft.htfPdPct) && ft.htfPdPct > i_pdDeep && ft.inPremium));
+   bool pdBlkS = i_pdCont && ((pdIn && !ft.pdBeyond && ft.pdPct < 1.0 - i_pdDeep) || (!isna(ft.htfPdPct) && ft.htfPdPct < 1.0 - i_pdDeep && ft.inDiscount));
+   bool htfCtrL = ft.htfBias == "BEAR";
+   bool htfCtrS = ft.htfBias == "BULL";
    Best bL, bS;
+   bL.noCont = pdBlkL || (ft.gateUp == 1 && (htfCtrL || !i_ltfPb));
+   bS.noCont = pdBlkS || (ft.gateDn == 1 && (htfCtrS || !i_ltfPb));
    Bid(bL, s02 && arrOkBull, "M02", 21, "Pin-bar continuation: shrinking upper wicks after breakout + bullish pin → LONG, TP = liquidity above");
    Bid(bL, s01b && arrOkBull, "M01", 21, "Breakout rejection trap (mirror): growing lower wicks then strong close back above");
    Bid(bL, s05, "M05", 21, "Pin bar right after breakout: flipped support held");
@@ -4173,8 +4373,8 @@ void ProcessBar(const int i)
    bool m45Strong = MathAbs(g_cx.m45Dir) == 2;
    bool s46  = en_M46 && Armed(1, g_cx.m46Dir, g_cx.m46Bar)  && reactBull && (trigBull || (immMode && cd.harami));
    bool s46b = en_M46 && Armed(-1, g_cx.m46Dir, g_cx.m46Bar) && reactBear && (trigBear || (immMode && cd.harami));
-   bool s51  = en_M51 && bullTrend && g_cx.lastDepStrong && g_bi - g_cx.lastBOSBar <= 40 && zoneOkBull && trigBull;
-   bool s51b = en_M51 && bearTrend && g_cx.lastDepStrong && g_bi - g_cx.lastBOSBar <= 40 && zoneOkBear && trigBear;
+   bool s51  = en_M51 && bullTrend && g_cx.lastDepStrong && g_cx.lastDepDir == 1 && g_bi - g_cx.lastBOSBar <= 40 && zoneOkBull && trigBull;
+   bool s51b = en_M51 && bearTrend && g_cx.lastDepStrong && g_cx.lastDepDir == -1 && g_bi - g_cx.lastBOSBar <= 40 && zoneOkBear && trigBear;
    bool w51  = en_M51 && (st.weakBullBOS || (st.bullBOS && !mv.strong));
    bool w51b = en_M51 && (st.weakBearBOS || (st.bearBOS && !mv.strong));
    bool s54  = en_M54 && g_cx.m54Stage == 3  && zoneOkBull && trigBull && (MathAbs(ft.zb.bottom - g_sx.m54Zb) <= atrV || ft.zb.depStrong);
@@ -4204,12 +4404,13 @@ void ProcessBar(const int i)
 
    // S–AB state machines
    if(st.swingHigh && !isna(g_cx.prevHigh) && MathAbs(g_cx.curHigh - g_cx.prevHigh) <= atrV * i_dtTol && g_cx.curLowIdx > g_cx.prevHighIdx)
-   { g_sx.dtDir = -1; g_sx.dtBar = g_bi; g_sx.dtNeck = g_cx.curLow; }
+   { g_sx.dtDir = -1; g_sx.dtBar = g_bi; g_sx.dtNeck = g_cx.curLow; g_sx.dtExt = MathMax(g_cx.curHigh, g_cx.prevHigh); }
    if(st.swingLow && !isna(g_cx.prevLow) && MathAbs(g_cx.curLow - g_cx.prevLow) <= atrV * i_dtTol && g_cx.curHighIdx > g_cx.prevLowIdx)
-   { g_sx.dtDir = 1; g_sx.dtBar = g_bi; g_sx.dtNeck = g_cx.curHigh; }
-   if(g_sx.dtDir != 0 && g_bi - g_sx.dtBar > i_armBars * 2) g_sx.dtDir = 0;
+   { g_sx.dtDir = 1; g_sx.dtBar = g_bi; g_sx.dtNeck = g_cx.curHigh; g_sx.dtExt = MathMin(g_cx.curLow, g_cx.prevLow); }
+   if(g_sx.dtDir != 0 && (g_bi - g_sx.dtBar > i_armBars * 2 || (g_sx.dtDir == -1 ? close > g_sx.dtExt : close < g_sx.dtExt))) g_sx.dtDir = 0;
    if(ft.fakeBreak || (ft.breakAgo == 2 && !isna(g_cx.breakLvl) && ((g_cx.breakDir == 1 && close < g_cx.breakLvl) || (g_cx.breakDir == -1 && close > g_cx.breakLvl))))
    { g_sx.m62Dir = -g_cx.breakDir; g_sx.m62Bar = g_bi; g_sx.m62Lvl = g_cx.breakLvl; }
+   if(g_sx.m62Dir != 0 && g_cx.breakBar > g_sx.m62Bar && g_cx.breakDir == -g_sx.m62Dir) g_sx.m62Dir = 0;      // the break went through after all
    bool tapM62 = g_sx.m62Dir != 0 && g_bi - g_sx.m62Bar >= 1 && g_bi - g_sx.m62Bar <= i_armBars && MathAbs(close - g_sx.m62Lvl) <= tlz;
    // M64 trendline drawing
    if(en_M64)
@@ -4219,13 +4420,13 @@ void ProcessBar(const int i)
          int x1c = XB(g_sx.tlSx1);
          MoveLine(tlSupLn, x1c, g_sx.tlSy1 + slopeS * (x1c - g_sx.tlSx1), g_bi, tlS, Col(i_cBull, 30), STYLE_SOLID, 2, true);
       }
-      else if(tlSupLn != "" && g_sx.tlSBroken) { LineSetRay(tlSupLn, false); LineSetColor(tlSupLn, Col(i_cInv, 60)); }
+      else if(tlSupLn != "") { LineSetRay(tlSupLn, false); LineSetColor(tlSupLn, Col(i_cInv, 60)); }
       if(ft.tlResValid)
       {
          int x1c = XB(g_sx.tlRx1);
          MoveLine(tlResLn, x1c, g_sx.tlRy1 + slopeR * (x1c - g_sx.tlRx1), g_bi, tlR, Col(i_cBear, 30), STYLE_SOLID, 2, true);
       }
-      else if(tlResLn != "" && g_sx.tlRBroken) { LineSetRay(tlResLn, false); LineSetColor(tlResLn, Col(i_cInv, 60)); }
+      else if(tlResLn != "") { LineSetRay(tlResLn, false); LineSetColor(tlResLn, Col(i_cInv, 60)); }
    }
    if(ft.htfSweepDn && st.bullCHoCH) { g_sx.m68Dir = 1;  g_sx.m68Bar = g_bi; }
    if(ft.htfSweepUp && st.bearCHoCH) { g_sx.m68Dir = -1; g_sx.m68Bar = g_bi; }
@@ -4255,8 +4456,8 @@ void ProcessBar(const int i)
    bool s69b = en_M69 && g_sx.ifcDir == -1 && g_bi - g_sx.ifcBar >= 1 && close < g_sx.ifcLo;
    bool s70  = en_M70 && zoneOkBull && ft.zb.kind == "QM" && trigBull;
    bool s70b = en_M70 && zoneOkBear && ft.zs.kind == "QM" && trigBear;
-   bool s72b = en_M72 && consolOk && g_sx.m72Dir == 1  && close < g_cx.breakLvl && cd.isBear && cd.bodyRatio >= 0.6;
-   bool s72  = en_M72 && consolOk && g_sx.m72Dir == -1 && close > g_cx.breakLvl && cd.isBull && cd.bodyRatio >= 0.6;
+   bool s72b = en_M72 && consolOk && g_sx.m72Dir == 1  && close < g_cx.breakLvl && C(1) >= g_cx.breakLvl && cd.isBear && cd.bodyRatio >= 0.6;
+   bool s72  = en_M72 && consolOk && g_sx.m72Dir == -1 && close > g_cx.breakLvl && C(1) <= g_cx.breakLvl && cd.isBull && cd.bodyRatio >= 0.6;
    if(s69 || s69b) g_sx.ifcDir = 0;
    if(s72 || s72b) g_sx.m72Dir = 0;
    if(s58 || s58b) g_sx.dtDir = 0;
@@ -4283,14 +4484,7 @@ void ProcessBar(const int i)
    // ── L7 signal build ──
    Sig sigL, sigS;
    int rejL = 0, rejS = 0;
-   bool contL = IsCont(bL.n), contS = IsCont(bS.n);
-   bool pdBlkL = i_pdCont && ((pdIn && !ft.pdBeyond && ft.pdPct > i_pdDeep) || (!isna(ft.htfPdPct) && ft.htfPdPct > i_pdDeep && ft.inPremium));
-   bool pdBlkS = i_pdCont && ((pdIn && !ft.pdBeyond && ft.pdPct < 1.0 - i_pdDeep) || (!isna(ft.htfPdPct) && ft.htfPdPct < 1.0 - i_pdDeep && ft.inDiscount));
-   bool htfCtrL = ft.htfBias == "BEAR";
-   bool htfCtrS = ft.htfBias == "BULL";
-   bool gBlkL = ft.gateUp == 1 && contL && (htfCtrL || !i_ltfPb);
-   bool gBlkS = ft.gateDn == 1 && contS && (htfCtrS || !i_ltfPb);
-   rejL = bL.n == "" ? 1 : (ft.gateUp == 0 || gBlkL || (pdBlkL && contL)) ? 2 : !ft.sbSessOk ? 3 : 0;
+   rejL = bL.n == "" ? (bL.blk ? 2 : 1) : ft.gateUp == 0 ? 2 : !ft.sbSessOk ? 3 : 0;
    if(rejL == 0)
    {
       bool isM74L = bL.n == "M74";
@@ -4299,9 +4493,9 @@ void ProcessBar(const int i)
       if(ft.gateUp == 1) { sigL.score--; sigL.note += htfCtrL ? " · ⚠vs HTF" : " · ⚠ LTF counter (pullback)"; }
       if(isM74L) sigL.score += (ft.pdPct > i_pdDeep ? 2 : ft.pdPct >= 0.5 ? 1 : 0) + ((ft.gateUp == 1 && !htfCtrL) ? 1 : 0) + (isna(m74F) ? 0 : 1);
       if(!(ft.zb.kind != "" || ft.atBullFvg || ft.atTLsup)) { sigL.note += " · INCOMPLETE (no POI)"; sigL.score--; }
-      if(sigL.score < i_minScore) { if(rejL == 0) rejL = 5; sigL.Reset(); }
+      if(rejL == 4 || sigL.score < i_minScore) { if(rejL == 0) rejL = 5; sigL.Reset(); }
    }
-   rejS = bS.n == "" ? 1 : (ft.gateDn == 0 || gBlkS || (pdBlkS && contS)) ? 2 : !ft.sbSessOk ? 3 : 0;
+   rejS = bS.n == "" ? (bS.blk ? 2 : 1) : ft.gateDn == 0 ? 2 : !ft.sbSessOk ? 3 : 0;
    if(rejS == 0)
    {
       bool isM74S = bS.n == "M74";
@@ -4310,7 +4504,7 @@ void ProcessBar(const int i)
       if(ft.gateDn == 1) { sigS.score--; sigS.note += htfCtrS ? " · ⚠vs HTF" : " · ⚠ LTF counter (pullback)"; }
       if(isM74S) sigS.score += (ft.pdPct < 1.0 - i_pdDeep ? 2 : ft.pdPct <= 0.5 ? 1 : 0) + ((ft.gateDn == 1 && !htfCtrS) ? 1 : 0) + (isna(m74F) ? 0 : 1);
       if(!(ft.zs.kind != "" || ft.atBearFvg || ft.atTLres)) { sigS.note += " · INCOMPLETE (no POI)"; sigS.score--; }
-      if(sigS.score < i_minScore) { if(rejS == 0) rejS = 5; sigS.Reset(); }
+      if(rejS == 4 || sigS.score < i_minScore) { if(rejS == 0) rejS = 5; sigS.Reset(); }
    }
 
    // one signal at a time
@@ -4335,54 +4529,73 @@ void ProcessBar(const int i)
    bool retNow  = retMode || (i_autoRet > 0 && cd.rng >= atrV * i_autoRet);
    double mnR   = MathMax(_Point * i_minRiskT, atrV * i_minRiskA);
    bool fillL = false, fillS = false, stpL = false, stpS = false;
+   int  stpScL = retL.score, stpScS = retS.score;               // a new limit can replace retL / retS on this bar
    if(hasRetL)
    {
       if(g_bi - retBarL > (retNameL == "M74" ? i_m74Bars : i_retBars)) { hasRetL = false; RetDone(retLbL, "⏳ " + retNameL + " LONG expired"); }
       else if(low <= retL.sl) { stpL = true; hasRetL = false; RetDone(retLbL, "⏳ " + retNameL + " LONG → ✖ SL"); }
-      else if(low <= retL.entry && !okL)
+      else if(low <= retL.entry)
       {
          RetDone(retLbL, "⏳ " + retNameL + " LONG → filled");
-         sigL = retL; okL = true; fillL = true; rejL = 0; identL = Ident(sigL); hasRetL = false;
+         sigL = retL; okL = true; fillL = true; rejL = 0; identL = retIdL; hasRetL = false;
       }
+      else if(high >= retL.tp1) { hasRetL = false; RetDone(retLbL, "⏳ " + retNameL + " LONG cancelled: TP1 first"); }
    }
    if(hasRetS)
    {
       if(g_bi - retBarS > (retNameS == "M74" ? i_m74Bars : i_retBars)) { hasRetS = false; RetDone(retLbS, "⏳ " + retNameS + " SHORT expired"); }
       else if(high >= retS.sl) { stpS = true; hasRetS = false; RetDone(retLbS, "⏳ " + retNameS + " SHORT → ✖ SL"); }
-      else if(high >= retS.entry && !okS)
+      else if(high >= retS.entry)
       {
          RetDone(retLbS, "⏳ " + retNameS + " SHORT → filled");
-         sigS = retS; okS = true; fillS = true; rejS = 0; identS = Ident(sigS); hasRetS = false;
+         sigS = retS; okS = true; fillS = true; rejS = 0; identS = retIdS; hasRetS = false;
       }
+      else if(low <= retS.tp1) { hasRetS = false; RetDone(retLbS, "⏳ " + retNameS + " SHORT cancelled: TP1 first"); }
    }
    string stpNameL = retNameL, stpNameS = retNameS;
-   if((retNow || sigL.name == "M74") && okL && !fillL)
+   bool limL = sigL.name == "M74" || (okL && !fillL && sigL.entry < close);     // entry below the market = resting limit
+   if((retNow || limL) && okL && !fillL)
    {
-      double pxL = sigL.name == "M74" ? sigL.entry : ft.newBullFvg ? low : (setLoL + high) * 0.5;
+      double pxL = limL ? sigL.entry : ft.newBullFvg ? low : (setLoL + high) * 0.5;
       double rkL = pxL - sigL.sl;
-      if((pxL < sigL.entry || sigL.name == "M74") && rkL > 0)
+      if((pxL < sigL.entry || limL) && rkL > 0 && (limL || !i_fixedR || pxL + i_fixedRm * MathMax(rkL, mnR) > high))
       {
          rkL = MathMax(rkL, mnR);
-         sigL.sl = pxL - rkL; sigL.entry = pxL; sigL.rr = MathAbs(sigL.tp1 - pxL) / rkL;
+         sigL.sl = pxL - rkL; sigL.entry = pxL;
+         if(i_fixedR) { sigL.tp1 = pxL + i_fixedRm * rkL; sigL.tp2 = sigL.tp1 + rkL; sigL.tp3 = sigL.tp2 + rkL; }
+         sigL.rr = MathAbs(sigL.tp1 - pxL) / rkL;
          sigL.note = "RETRACE limit · " + sigL.note;
          if(hasRetL) RetDone(retLbL, "⏳ " + retNameL + " LONG replaced");
-         retL = sigL; hasRetL = true; retBarL = g_bi; retPxL = pxL; retNameL = sigL.name;
+         retL = sigL; hasRetL = true; retBarL = g_bi; retPxL = pxL; retNameL = sigL.name; retIdL = identL;
          sigL.Reset(); okL = false; rejL = 9;
       }
    }
-   if((retNow || sigS.name == "M74") && okS && !fillS)
+   bool limS = sigS.name == "M74" || (okS && !fillS && sigS.entry > close);
+   if((retNow || limS) && okS && !fillS)
    {
-      double pxS = sigS.name == "M74" ? sigS.entry : ft.newBearFvg ? high : (setHiS + low) * 0.5;
+      double pxS = limS ? sigS.entry : ft.newBearFvg ? high : (setHiS + low) * 0.5;
       double rkS = sigS.sl - pxS;
-      if((pxS > sigS.entry || sigS.name == "M74") && rkS > 0)
+      if((pxS > sigS.entry || limS) && rkS > 0 && (limS || !i_fixedR || pxS - i_fixedRm * MathMax(rkS, mnR) < low))
       {
          rkS = MathMax(rkS, mnR);
-         sigS.sl = pxS + rkS; sigS.entry = pxS; sigS.rr = MathAbs(sigS.tp1 - pxS) / rkS;
+         sigS.sl = pxS + rkS; sigS.entry = pxS;
+         if(i_fixedR) { sigS.tp1 = pxS - i_fixedRm * rkS; sigS.tp2 = sigS.tp1 - rkS; sigS.tp3 = sigS.tp2 - rkS; }
+         sigS.rr = MathAbs(sigS.tp1 - pxS) / rkS;
          sigS.note = "RETRACE limit · " + sigS.note;
          if(hasRetS) RetDone(retLbS, "⏳ " + retNameS + " SHORT replaced");
-         retS = sigS; hasRetS = true; retBarS = g_bi; retPxS = pxS; retNameS = sigS.name;
+         retS = sigS; hasRetS = true; retBarS = g_bi; retPxS = pxS; retNameS = sigS.name; retIdS = identS;
          sigS.Reset(); okS = false; rejS = 9;
       }
+   }
+   if(i_entryMode == ME_BOTH && okL && !fillL && !hasRetL && sigL.name == "M10" && ft.sweptPriceLo < sigL.entry && ft.sweptPriceLo - sigL.sl >= mnR)   // BOTH: market entry now + a limit at the swept level
+   {
+      retL = sigL; retL.entry = ft.sweptPriceLo; retL.rr = (retL.tp1 - retL.entry) / (retL.entry - retL.sl); retL.note = "RETEST limit @ swept level · " + sigL.note;
+      hasRetL = true; retBarL = g_bi; retPxL = retL.entry; retNameL = "M10"; retLbL = ""; retIdL = identL;
+   }
+   if(i_entryMode == ME_BOTH && okS && !fillS && !hasRetS && sigS.name == "M10" && ft.sweptPriceHi > sigS.entry && sigS.sl - ft.sweptPriceHi >= mnR)
+   {
+      retS = sigS; retS.entry = ft.sweptPriceHi; retS.rr = (retS.entry - retS.tp1) / (retS.sl - retS.entry); retS.note = "RETEST limit @ swept level · " + sigS.note;
+      hasRetS = true; retBarS = g_bi; retPxS = retS.entry; retNameS = "M10"; retLbS = ""; retIdS = identS;
    }
    bool armL = rejL == 9;
    bool armS = rejS == 9;
@@ -4518,21 +4731,21 @@ void ProcessBar(const int i)
       if(st.bullBOS || st.bearBOS) Notify(_Symbol + " SMC Suite: Break of Structure " + (st.bullBOS ? "UP" : "DOWN"));
       if((st.bullCHoCH || st.bearCHoCH) && ft.chochReal) Notify(_Symbol + " SMC Suite: real CHoCH " + (st.bullCHoCH ? "UP" : "DOWN"));
       if(st.cisdBull || st.cisdBear) Notify(_Symbol + " SMC Suite: CISD " + (st.cisdBull ? "UP" : "DOWN"));
-      if(ft.sweptHigh || ft.sweptLow) Notify(_Symbol + " SMC Suite: liquidity sweep " + ft.sweptKind);
+      if((ft.sweptHigh || ft.sweptLow) && ft.sweptKind != "") Notify(_Symbol + " SMC Suite: liquidity sweep " + ft.sweptKind);
       if(ft.newObHp) Notify(_Symbol + " SMC Suite: new HP order block");
       if(ft.newProp) Notify(_Symbol + " SMC Suite: propulsion block");
       if(ft.enteredOb50) Notify(_Symbol + " SMC Suite: OB 50% tapped");
    }
 
    // ── data window ──
-   B0[i]  = sigL.score;
-   B1[i]  = sigS.score;
+   B0[i]  = sigL.score == 0 && stpL ? -stpScL : sigL.score;      // negative = limit filled and stopped on this bar
+   B1[i]  = sigS.score == 0 && stpS ? -stpScS : sigS.score;
    B2[i]  = ArraySize(g_zones);
    B3[i]  = ArraySize(g_lv);
    B4[i]  = ft.brkTouches;
    B5[i]  = ft.cisdRel;
    B6[i]  = ft.zb.depStrong ? 1 : ft.zs.depStrong ? -1 : 0;
-   B7[i]  = ft.pdPct;
+   B7[i]  = g_pdIn ? ft.pdPct : EMPTY_VALUE;
    B8[i]  = ft.dispScore;
    B9[i]  = st.internalBullBOS ? 1 : st.internalBearBOS ? -1 : 0;
    B10[i] = st.weakBullBOS ? 1 : st.weakBearBOS ? -1 : 0;
@@ -4647,11 +4860,11 @@ ENUM_BASE_CORNER PanelCorner()
 
 void Panel()
 {
-   int rows = ixOn ? 17 : 16;    // ICT+ row appended last (v8.5.7)
-   string name[19], val[19];
-   color  nc[19], vc[19], nb[19], vb[19];
+   int rows = ixOn ? 18 : 16;    // ICT+ row appended last (v8.5.7)
+   string name[21], val[21];
+   color  nc[21], vc[21], nb[21], vb[21];
    color  lab = Col(i_cNeut, 60);
-   for(int r = 0; r < 19; r++) { name[r] = ""; val[r] = ""; nc[r] = i_cTxt; nb[r] = lab; vc[r] = g_fgCol; vb[r] = clrNONE; }
+   for(int r = 0; r < 21; r++) { name[r] = ""; val[r] = ""; nc[r] = i_cTxt; nb[r] = lab; vc[r] = g_fgCol; vb[r] = clrNONE; }
 
    double close = gC[g_lastDone >= 0 ? g_lastDone : 0];
    color tcol = st.trend == "BULLISH" ? i_cBull : st.trend == "BEARISH" ? i_cBear : i_cNeut;
@@ -4686,7 +4899,7 @@ void Panel()
    name[10] = "4-factor";     val[10] = (bestSig.name == "" ? "watch " : "") + chk + "  (HTF·trend·dep/arr·liq)";
    name[11] = "Signal";       val[11] = bestSig.name == "" ? "—" : bestSig.name + " " + IntegerToString(bestSig.score) + " (" + GradeTxt(bestSig.score) + ")";
    vb[11] = Col(bestSig.name == "" ? i_cNeut : bestSig.dir == 1 ? i_cBull : i_cBear, 40); vc[11] = i_cTxt;
-   string pdTxt = ft.pdBeyond ? "beyond leg (expansion)" : !(ft.inPremium || ft.inDiscount) ? "—" :
+   string pdTxt = ft.pdBeyond ? (st.trend == "RANGE" ? "beyond leg (expansion)" : "protected level broken") : !(ft.inPremium || ft.inDiscount) ? "—" :
                   DoubleToString(ft.pdPct * 100, 0) + "% of leg · " + (ft.pdPct > 0.5 ? "premium (sell side)" : ft.pdPct < 0.5 ? "discount (buy side)" : "equilibrium");
    if(!isna(ft.htfPdPct))
       pdTxt += " · " + g_htfName + " " + DoubleToString(ft.htfPdPct * 100, 0) + "%" + ((ft.htfPdPct > i_pdDeep || ft.htfPdPct < 1.0 - i_pdDeep) ? " deep" : "");
@@ -4715,14 +4928,15 @@ void Panel()
       {
          double lq = NearestLiq(!wL, close);
          bool lqIn = !isna(lq) && (wL ? lq > g_zones[wz].top : lq < g_zones[wz].bottom);
-         string trg = i_entryConfirm == EC_IMM ? "IMMEDIATE" : i_entryConfirm == EC_MSS ? "MSS" : "CONFIRMED";
+         string trg = i_entryConfirm == EC_IMM ? "IMMEDIATE" : i_entryConfirm == EC_MSS ? "MSS" : "CONFIRM";
          wTxt = (wL ? "LONG · " : "SHORT · ") + g_zones[wz].kind + (wL ? "▲ " : "▼ ") + fmtPx(g_zones[wz].bottom) + "–" + fmtPx(g_zones[wz].top) +
-                (lqIn ? (wL ? " · sweep SSL " : " · sweep BSL ") + fmtPx(lq) + " first" : "") + " · " + trg;
+                (lqIn ? (wL ? " · sweep SSL " : " · sweep BSL ") + fmtPx(lq) : "") + " · " + trg;
       }
    }
    name[15] = "Watch";        val[15] = wTxt;
    name[16] = "ICT+" + IxTag(); val[16] = IxTxt();
-   if(ixSide != 0 && ixBar >= ixEvBar) { vb[16] = Col(ixSide == 1 ? i_cBull : i_cBear, 40); vc[16] = i_cTxt; }
+   name[17] = "ICT+ setup"; val[17] = IxTxt2();
+   if(ixSide != 0) { vb[16] = Col(ixSide == 1 ? i_cBull : i_cBear, 40); vc[16] = i_cTxt; }
    if(i_pdInfo)
    {
       if(pdL.ok)
@@ -4747,13 +4961,13 @@ void Legend()
    string k[8], d[8];
    color kc[8], dc[8], kb[8], db[8];
    k[0] = "▲▲ A+ · ▲ A · · B";   d[0] = "setup signal · ▲▲ = A+ · ▲ = A · · = B · grey = ⚠vs HTF/trend";                     kb[0] = Col(i_cBull, 40);
-   k[1] = "BOS / CHoCH / CISD";   d[1] = "solid = displaced · dotted grey = weak / internal · dashed grey = sweep · iBOS = internal"; kb[1] = Col(i_cBull, 40);
+   k[1] = "BOS / CHoCH / CISD";   d[1] = "solid = displaced · grey dotted = weak · grey dashed = sweep"; kb[1] = Col(i_cBull, 40);
    k[2] = "SWEEP✕ · RUN";         d[2] = "liquidity sweep (trade) · run (avoid)";                                               kb[2] = Col(i_cBear, 40);
-   k[3] = "OB★ BRK RCB RJB QM";   d[3] = "zones (T1/T1b/T2/G2 = OB candle) · dashed = weak/invalid · ⚠SWEEP REQ · IDM✓ · ★★";   kb[3] = Col(i_cBrk, 40);
+   k[3] = "OB★ BRK RCB RJB QM";   d[3] = "zones · dashed = weak / invalid · ⚠SWEEP REQ · IDM✓ · ★★";   kb[3] = Col(i_cBrk, 40);
    k[4] = "KL / KL★";             d[4] = "key level (criteria >= min) / 4+";                                                    kb[4] = Col(i_cSR, 40);
    k[5] = "▮ FVG";                d[5] = "fair value gap (no border) · grey = mitigated";                                      kb[5] = Col(i_cBull, 85);
-   k[6] = "┈┈ ╌╌";                d[6] = "dotted = BSL/SSL · thick dashed orange = POOL/EQH/EQL · grey = PDH/PDL";             kb[6] = Col(i_cPool, 85);
-   k[7] = "━ entry ╌ SL ╌ TP";    d[7] = "blue entry · red dashed SL · green dashed TP1/2/3 · HTF candle O/H/L/C blue";        kb[7] = Col(i_cHtf, 85);
+   k[6] = "┈┈ ╌╌";                d[6] = "dotted = BSL/SSL · orange dashed = POOL/EQ · grey = PD/PW";             kb[6] = Col(i_cPool, 85);
+   k[7] = "━ entry ╌ SL ╌ TP";    d[7] = "entry blue · SL red · TP green · HTF O/H/L/C blue";        kb[7] = Col(i_cHtf, 85);
    for(int r = 0; r < 8; r++) { kc[r] = i_cTxt; dc[r] = g_fgCol; db[r] = clrNONE; }
    kc[5] = i_cBull; kc[6] = i_cPool; kc[7] = i_cHtf;
    int tw, th;
@@ -4767,7 +4981,7 @@ void Legend()
 //| transparent canvas layer: zone / FVG fills + HTF bias tint       |
 //| (Pine box bgcolor + bgcolor(), real alpha, behind the bars)      |
 //+------------------------------------------------------------------+
-#define CVNAME "SMC859cv"
+#define CVNAME ("SMC859cv" + g_pfx)       // must not start with PFX: ResetAll deletes that prefix, the canvas has to survive it
 CCanvas g_cv;
 bool    g_cvOk = false;
 double  g_pmax = 0, g_pmin = 0;
@@ -4866,6 +5080,7 @@ void EndPass()
       if(ixS[i].ln != "") LineSetX2(ixS[i].ln, g_last + i_ixExt);
    }
    PdDraw();
+   VwLabel();
 }
 
 void ResetAll()
@@ -4875,7 +5090,7 @@ void ResetAll()
    g_cx.Reset(); g_sx.Reset(); ft.Reset(); st.Reset(); cd.Reset();
    Move m0; mv = m0;
    ArrayFree(g_fvgs); ArrayFree(g_lv); ArrayFree(g_zones);
-   nyOpen = NA; asiaHi = NA; asiaLo = NA;
+   nyOpen = NA; asiaHi = NA; asiaLo = NA; VwReset(); vwTx = "";
    pdHiB = NA; pdLoS = NA; pdHiAt = -1; pdLoAt = -1;
    hRunHi = NA; hRunLo = NA; hAncLo = NA; hAncHi = NA;
    g_sigL.Reset(); g_sigS.Reset(); g_hasL = false; g_hasS = false;
@@ -4902,7 +5117,8 @@ bool DetectFxCfd()
    StringToUpper(path); StringToUpper(sym);
    if(Contains(path, "CRYPTO")) return false;
    string cr[] = {"BTC", "ETH", "LTC", "XRP", "BCH", "SOL", "ADA", "DOGE", "DOT", "BNB", "XLM", "LINK", "TRX", "AVAX", "MATIC", "UNI", "XTZ", "EOS", "SHIB", "TON"};
-   for(int i = 0; i < ArraySize(cr); i++) if(Contains(sym, cr[i])) return false;
+   string bas = SymbolInfoString(_Symbol, SYMBOL_CURRENCY_BASE);      // COTTON, NETH25, CANADA60 hold TON, ETH, ADA but are no coins
+   for(int i = 0; i < ArraySize(cr); i++) if(StringFind(sym, cr[i]) == 0 || bas == cr[i] || Contains(sym, cr[i] + "USD")) return false;
    return fxcfd;
 }
 bool En(const bool b, const bool core)
@@ -4916,6 +5132,12 @@ bool En(const bool b, const bool core)
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   if(i_calcBars < 1 || i_atrLen < 1 || i_swingLen < 1 || i_htfSwing < 1 || i_extLB < 1 || i_maxLabels < 0 || i_maxLines < 0 ||
+      i_maxFvg < 1 || i_maxZones < 1 || i_maxLevels < 1 || i_cLook < 0)
+   {
+      Alert("SMC Suite: an input is out of range (bars / lengths / FVG, zone, level limits >= 1; labels, lines, HTF candles >= 0)");
+      return INIT_FAILED;
+   }
    SetIndexBuffer(0, B0, INDICATOR_DATA);   SetIndexBuffer(1, B1, INDICATOR_DATA);
    SetIndexBuffer(2, B2, INDICATOR_DATA);   SetIndexBuffer(3, B3, INDICATOR_DATA);
    SetIndexBuffer(4, B4, INDICATOR_DATA);   SetIndexBuffer(5, B5, INDICATOR_DATA);
@@ -4925,10 +5147,19 @@ int OnInit()
    SetIndexBuffer(12, B12, INDICATOR_DATA); SetIndexBuffer(13, B13, INDICATOR_DATA);
    SetIndexBuffer(14, B14, INDICATOR_DATA); SetIndexBuffer(15, B15, INDICATOR_DATA);
    SetIndexBuffer(16, B16, INDICATOR_DATA);
-   for(int k = 0; k < 17; k++) PlotIndexSetDouble(k, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+   SetIndexBuffer(17, B17, INDICATOR_DATA); SetIndexBuffer(18, B18, INDICATOR_DATA); SetIndexBuffer(19, B19, INDICATOR_DATA);
+   for(int k = 0; k < 20; k++) PlotIndexSetDouble(k, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+   for(int k = 17; k < 20; k++)
+   {
+      PlotIndexSetInteger(k, PLOT_LINE_COLOR, k == 17 ? i_vwCol : i_vwBCol);
+      PlotIndexSetInteger(k, PLOT_LINE_WIDTH, MathMax(1, MathMin(5, k == 17 ? i_vwW : i_vwBW)));
+      PlotIndexSetInteger(k, PLOT_LINE_STYLE, k == 17 ? i_vwSty : i_vwBSty);
+   }
    IndicatorSetString(INDICATOR_SHORTNAME, "SMC Suite v8.5.9");
+   ObjectsDeleteAll(0, "SMC859");        // leftovers of an earlier copy
+   g_pfx = "SMC859_" + IntegerToString((long)(GetTickCount64() % 1000000000)) + "_";
    ixOn = i_ixRb || i_ixHc || i_ixCd;
-   IndicatorSetInteger(INDICATOR_DIGITS, 2);
+   IndicatorSetInteger(INDICATOR_DIGITS, MathMax(2, _Digits));
 
    tierAll = i_lblMode == LBL_ALL;
    tierKey = i_lblMode != LBL_SIGNALS;
@@ -4942,10 +5173,14 @@ int OnInit()
    immMode = i_entryConfirm == EC_IMM;
    mssMode = i_entryConfirm == EC_MSS;
    m10Imm  = i_m10Conf == M10_OFF;
-   ParseSess(i_ssnAsia, ssA0, ssA1);
-   ParseSess(i_ssnLon,  ssL0, ssL1);
-   ParseSess(i_ssnNY,   ssN0, ssN1);
+   bool okA = ParseSess(i_ssnAsia, ssA0, ssA1), okL = ParseSess(i_ssnLon, ssL0, ssL1), okN = ParseSess(i_ssnNY, ssN0, ssN1);
+   if(!okA || !okL || !okN) { Alert("SMC Suite: session times must look like 0200-0500"); return INIT_FAILED; }
    g_htfTF   = i_mode == HM_MANUAL ? i_manual : HtfAuto(i_mode);
+   if(i_mode == HM_MANUAL && PeriodSeconds(g_htfTF) <= PeriodSeconds())
+   {
+      g_htfTF = HtfAuto(HM_CONS);
+      Print("SMC Suite: the manual HTF must be above the chart timeframe - ", TfName(g_htfTF), " is used");
+   }
    g_htfName = TfName(g_htfTF);
    ixTf   = i_ixTf == IXT_MANUAL ? i_ixTfMan : g_htfTF;
    ixHtf  = ixOn && i_ixTf != IXT_CHART && PeriodSeconds(ixTf) > PeriodSeconds();
@@ -4954,19 +5189,9 @@ int OnInit()
    ssnIntra  = PeriodSeconds() < 86400;
    g_fxCfd   = DetectFxCfd();
    ssnFilt   = i_ssnOn || (i_ssnFx && g_fxCfd);
-   if(i_srvGmt == -99)
-   {
-      long d = (long)(TimeTradeServer() - TimeGMT());
-      int off = (int)(MathRound(d / 1800.0) * 1800);
-      if(off == 0 && MQLInfoInteger(MQL_TESTER) != 0)
-      {  // Strategy Tester: TimeGMT() = server time, the real offset is unknown. No Sunday session = New York close server.
-         datetime sA = 0, sB = 0;
-         if(!SymbolInfoSessionTrade(_Symbol, SUNDAY, 0, sA, sB) || sB <= sA) off = UsDst(TimeTradeServer()) ? 10800 : 7200;
-         Print("SMC Suite: tester has no GMT offset, sessions use GMT+", off / 3600, " (set \"Server GMT offset\" to change it)");
-      }
-      SrvClock(off, false, TimeGMT());
-   }
-   else SrvClock(i_srvGmt * 3600, true, TimeGMT());
+   g_srvTry = 0;
+   g_srvOk = SrvOffset();
+   if(MQLInfoInteger(MQL_TESTER) != 0) Print("SMC Suite: tester has no GMT offset, sessions use GMT+", g_srvOffSec / 3600, " in winter (set \"Server GMT offset\" to change it)");
    g_bgCol = (color)ChartGetInteger(0, CHART_COLOR_BACKGROUND);
    g_fgCol = (color)ChartGetInteger(0, CHART_COLOR_FOREGROUND);
    g_lastDone = -1;
@@ -4975,7 +5200,12 @@ int OnInit()
 
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
 {
-   if(id == CHARTEVENT_CHART_CHANGE) { ApplyShift(); LblPlaceAll(); Render(); ChartRedraw(); }
+   if(id == CHARTEVENT_CHART_CHANGE)
+   {
+      color bg = (color)ChartGetInteger(0, CHART_COLOR_BACKGROUND), fg = (color)ChartGetInteger(0, CHART_COLOR_FOREGROUND);
+      if(bg != g_bgCol || fg != g_fgCol) { g_bgCol = bg; g_fgCol = fg; g_lastDone = -1; }      // blended colours: rebuild on the next tick
+      ApplyShift(); LblPlaceAll(); Render(); ChartRedraw();
+   }
 }
 
 void OnDeinit(const int reason)
@@ -4994,10 +5224,17 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
                 const double &high[], const double &low[], const double &close[], const long &tick_volume[],
                 const long &volume[], const int &spread[])
 {
-   if(rates_total < 4 * i_swingLen + 20) return 0;
+   for(int k = prev_calculated; k < rates_total; k++) { B17[k] = EMPTY_VALUE; B18[k] = EMPTY_VALUE; B19[k] = EMPTY_VALUE; }      // the early returns below must not leave them unset
+   if(rates_total < MathMax(4 * i_swingLen + 20, i_atrLen + 3)) return 0;
    ArraySetAsSeries(time, false); ArraySetAsSeries(open, false); ArraySetAsSeries(high, false);
    ArraySetAsSeries(low, false);  ArraySetAsSeries(close, false); ArraySetAsSeries(tick_volume, false);
 
+   if(!g_srvOk)
+   {
+      int oldOff = g_srvOffSec, oldDst = g_srvDst;
+      g_srvOk = SrvOffset();
+      if(g_srvOffSec != oldOff || g_srvDst != oldDst) g_lastDone = -1;                 // sessions of the whole history change: rebuild
+   }
    bool full = prev_calculated == 0 || g_lastDone < 0 || g_lastDone > rates_total - 2;
    int lastClosed = rates_total - 2;
    if(!full && lastClosed <= g_lastDone)                          // tick on the forming bar: nothing new to close
@@ -5050,18 +5287,20 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
       ArrayInitialize(B9, EMPTY_VALUE); ArrayInitialize(B10, EMPTY_VALUE); ArrayInitialize(B11, EMPTY_VALUE);
       ArrayInitialize(B12, EMPTY_VALUE); ArrayInitialize(B13, EMPTY_VALUE);
       ArrayInitialize(B14, EMPTY_VALUE); ArrayInitialize(B15, EMPTY_VALUE); ArrayInitialize(B16, EMPTY_VALUE);
+      ArrayInitialize(B17, EMPTY_VALUE); ArrayInitialize(B18, EMPTY_VALUE); ArrayInitialize(B19, EMPTY_VALUE);
+      for(int k = MathMax(1, startIdx - 7 * 86400 / PeriodSeconds()); k < startIdx; k++) VwStep(k);      // the running day / week started before the first calculated bar
    }
    else startIdx = g_lastDone + 1;
 
    // HTF / D1 / W1 feeds (reloaded on every new bar; a not-yet-synchronised feed retries on the next tick)
    datetime from = gT[MathMax(full ? startIdx : MathMax(rates_total - 1 - i_calcBars, 0), 0)];
-   if(!FeedLoad(fHtf, g_htfTF, from) || FeedIdx(fHtf, gT[lastClosed]) < 0)
+   bool okD = FeedLoad(fD1, PERIOD_D1, from) || !i_showPD || PeriodSeconds() >= 86400;
+   bool okW = FeedLoad(fW1, PERIOD_W1, from) || !i_showPW || PeriodSeconds() > 86400;
+   if(!FeedLoad(fHtf, g_htfTF, from) || FeedIdx(fHtf, gT[lastClosed]) < 0 || !okD || !okW)
    {
       if(full) { g_lastDone = -1; return 0; }
       return prev_calculated;
    }
-   FeedLoad(fD1, PERIOD_D1, from);
-   FeedLoad(fW1, PERIOD_W1, from);
    if(ixHtf && (!FeedLoad(fIx, ixTf, from) || FeedIdx(fIx, gT[lastClosed]) < 0))
    {
       if(full) { g_lastDone = -1; return 0; }
@@ -5080,6 +5319,7 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    B9[rates_total - 1] = EMPTY_VALUE; B10[rates_total - 1] = EMPTY_VALUE; B11[rates_total - 1] = EMPTY_VALUE;
    B12[rates_total - 1] = EMPTY_VALUE; B13[rates_total - 1] = EMPTY_VALUE;
    B14[rates_total - 1] = EMPTY_VALUE; B15[rates_total - 1] = EMPTY_VALUE; B16[rates_total - 1] = EMPTY_VALUE;
+   B17[rates_total - 1] = EMPTY_VALUE; B18[rates_total - 1] = EMPTY_VALUE; B19[rates_total - 1] = EMPTY_VALUE;
 
    EndPass();
    if(d_panel)  Panel();

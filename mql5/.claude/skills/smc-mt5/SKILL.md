@@ -1,6 +1,6 @@
 ---
 name: smc-mt5
-description: Working knowledge of the "SMC / ICT Suite" indicator for MetaTrader 5 (native MQL5) - smc/SMC_vX.Y.Z_MT5.mq5 (latest v8.5.8) with its repaint-test EA. Use this whenever the task touches that file - explaining its logic, a label (M08 A9, ⏳▲ M74, ★ CISD M15 BUY), a zone caption or panel row, why a BUY / SELL did or did not print ("signal keno ashlo na"), reading an MT5 chart screenshot of it, measuring which module or gate kills setups, tuning an input, adding a feature or building a new version, compiling with MetaEditor, running the Strategy Tester, reading it with iCustom, or fixing an MQL5 error - and whenever the user mentions SMC with MT5 / MetaTrader / MQL5, M01-M74 setups, reject code, killzone filter, ICT+, Reclaimed Block, hidden CHoCH or CISD. Do not start by reading the 4710-line source - this skill has the map and a script that runs the real code on real bars. Not for the Exness Indie version (smc-core-indie) or the Liquidity indicator.
+description: Working knowledge of the "SMC / ICT Suite" indicator for MetaTrader 5 (native MQL5) - smc/SMC_vX.Y.Z_MT5.mq5 (latest v8.5.9) with its repaint-test EA. Use this whenever the task touches that file - explaining its logic, a label (M08 A9, ⏳▲ M74, ★ CISD M15 BUY), a zone caption or panel row, why a BUY / SELL did or did not print ("signal keno ashlo na"), reading an MT5 chart screenshot of it, measuring which module or gate kills setups, tuning an input, adding a feature or building a new version, compiling with MetaEditor, running the Strategy Tester, reading it with iCustom, or fixing an MQL5 error - and whenever the user mentions SMC with MT5 / MetaTrader / MQL5, M01-M74 setups, reject code, killzone filter, ICT+, Reclaimed Block, hidden CHoCH, CISD, its VWAP or PD array. Do not start by reading the 5300-line source - this skill has the map and a script that runs the real code on real bars. Not for the Exness Indie version (smc-core-indie) or the Liquidity indicator.
 ---
 
 # SMC / ICT Suite on MetaTrader 5 (MQL5)
@@ -19,10 +19,11 @@ and writes Bangla / Banglish. Paths below are relative to the `mql5/` folder tha
 
 | Path | Role |
 |---|---|
-| `smc/SMC_v8.5.8_MT5.mq5` | **latest**, 4710 lines, 245 inputs in 24 groups, 16 buffers. This skill's line numbers are for it |
+| `smc/SMC_v8.5.9_MT5.mq5` | **latest**, 5333 lines, 268 inputs, 20 buffers. This skill's line numbers are for it |
+| `smc/SMC_v8.5.8_MT5.mq5` | previous version, before the full audit (about 60 bugs fixed after it) |
 | `smc/SMC_v8.5.7_MT5.mq5`, `SMC_v8.5.4_MT5.mq5` | fallbacks: ICT+ on the chart TF; no ICT+. Never edit |
-| `smc/tests/SMC_v8.5.8_RepaintTest.mq5` | EA for the Strategy Tester: live path vs full history, all buffers |
-| `smc/tests/SMC_v8.5.8_Snap.mq5`, `_VisSnap.mq5` | script: chart counts + PNG; EA for the visual tester |
+| `smc/tests/SMC_v8.5.9_RepaintTest.mq5` | EA for the Strategy Tester: live path vs full history, all buffers |
+| `smc/tests/SMC_v8.5.9_Snap.mq5`, `SMC_v8.5.8_VisSnap.mq5` | script: chart counts + PNG; EA for the visual tester |
 | `smc/CHANGELOG_v*_BN.md` | what each version added, in Bangla |
 | `%APPDATA%/MetaQuotes/Terminal/<id>/MQL5/{Indicators,Experts,Scripts}/SMC/` | deployed copies the chart uses - the repo file alone changes nothing on the chart |
 
@@ -37,23 +38,22 @@ Check for a newer version first (`ls smc/SMC_v*_MT5.mq5`). In another version fi
 | `references/display.md` | reading a screenshot: labels, captions, lines, panel rows, buffers, "why no signal" checklists |
 | `references/mql5-rules.md` | before writing code: invariants, MQL5 traps, iCustom, compile / tester errors, new-version recipe |
 
-## Source layout (v8.5.8)
+## Source layout (v8.5.9)
 
-`grep -nE '^(//\||void|int|bool|double|string|Move|Sig) ' FILE` prints the map. Read regions, not the file.
+`grep -nE '^(//\||void|int|bool|double|string|Move|Sig) ' FILE` prints the map. Read regions, not the file. Lines are approximate after later edits.
 
 | Lines | What |
 |---|---|
-| 78–160 / 165–459 | enums / inputs (group numbers are not in file order; groups 17–22 = ICT+) |
-| 465–548 | `NA` = NaN helpers, bar series `O(k) H(k) L(k) C(k)` (k bars back from `g_bi`), pivots, array helpers |
-| 551–798 | colours, chart objects, `BoxNew` (fill on canvas), filled labels (`OBJ_EDIT`) |
-| 804–1098 | structs `Cndl St Fvg Liq Zone ZS Ctx Sx Feat Sig` and all global state |
-| 1103–1236 | sessions / DST, HTF feeds (`FeedLoad`, `FeedIdx`), `HtfAuto` pairing |
-| 1241–2327 | engines: `CandleCalc` `Structure` `FvgEngine` `MoveStrength` `LiqEngine` `ZonesEngine` `HtfEngine` `Gate` |
-| 2333–2695 | trade engine: `NearestOpp` `PathBlock` `Conf` `Stop` `MakeSig` `Ident` `Bid`, `Notify`, `IsCont` |
-| 2707–3333 | ICT+: `IxNew` `IxEnd` `IxFlt` `IxFire`, `IxHtfCandle` (setup-TF structure), `IxRun` |
-| 3338–4195 | `ProcessBar`: everything once per closed bar, in order. L6 setups from 3646, signal build 3931, labels 4048, alerts 4158, buffers 4175 |
-| 4200–4518 | panel, legend, canvas `Render`, `EndPass`, `ResetAll` |
-| 4542–4709 | `OnInit`, `OnChartEvent`, `OnDeinit`, `OnCalculate` |
+| 85–195 / 198–545 | enums / inputs (groups 17–22 ICT+, 23 Rejection Block, 24 PD array, 25 server clock, 26 VWAP) |
+| 550–870 | `NA` = NaN helpers, bar series `O(k) H(k) L(k) C(k)` (k bars back from `g_bi`), chart objects, `BoxNew`, labels |
+| 874–1175 | structs `Cndl St Fvg Liq Zone ZS Ctx Sx Feat Sig` and all global state |
+| 1176–1395 | server clock (`SrvRule`, `SrvOffset`, `SrvToUtc`), sessions, HTF feeds (`FeedLoad`, `FeedIdx`), `HtfAuto` |
+| 1397–2595 | engines: `CandleCalc` `Structure` 1483 `FvgEngine` 1664 `LiqEngine` 1774 `ZonesEngine` 2125 (new RJB rule `RjNew` 2089, `RjStep`) `HtfEngine` 2523 `Gate` |
+| 2596–3004 | trade engine: `NearestOpp` `PathBlock` `Conf` `Stop` `MakeSig` `Ident` `Bid`; buffers + `VwStep` 2948 |
+| 3005–3860 | ICT+; PD array (`PdCalc` `PdList` `PdDraw` `PdAlert`) 3211–3405; ICT+ on the setup TF 3485; `IxRun` 3678 |
+| 3862–4860 | `ProcessBar`: everything once per closed bar, in order |
+| 4861–5130 | panel, canvas `Render`, `EndPass`, `ResetAll` |
+| 5133–5333 | `OnInit`, `OnChartEvent`, `OnDeinit`, `OnCalculate` |
 
 ## Measure, do not guess
 
@@ -62,7 +62,7 @@ Check for a newer version first (`ls smc/SMC_v*_MT5.mq5`). In another version fi
 
 ```
 SIM=.claude/skills/smc-mt5/scripts/smc_sim.py
-python -X utf8 $SIM smc/SMC_v8.5.8_MT5.mq5 --sym XAUUSD --tf M5 --show 10          # counts, which gate kills which module, forward test
+python -X utf8 $SIM smc/SMC_v8.5.9_MT5.mq5 --sym XAUUSD --tf M5 --show 10          # counts, which gate kills which module, forward test
 python -X utf8 $SIM FILE --tf M5 --set i_gate=G3_STRICT --set i_ssnFx=false         # inputs by code name; enum names, true / false
 python -X utf8 $SIM FILE --from 2026-11-24 --to 2026-11-26T14:00 --labels 20 --panel # what the chart showed at a moment
 python -X utf8 $SIM NEW --compare OLD --set new_switch=false                         # regression: must be IDENTICAL (OLD skips inputs it lacks)
@@ -72,18 +72,21 @@ python -X utf8 .claude/skills/smc-mt5/scripts/mt5_tool.py status|compile|deploy|
 
 How far to trust it: on M5 it gives the same ICT+ result as the separately written Indie port (499 signals, 2R 152/496) and the
 engine counts agree to within 1 %. The recorded Strategy Tester run (40 ICT+ signal bars, 2026-11-17 to 12-02, M1) covers two days
-more than the bar files (35 to 11-30), so it is consistent, not an exact match. The sim is not a compile check, sees no drawing
-problems, ignores spread, and another broker's candles differ.
+more than the bar files (35 to 11-30), so it is consistent, not an exact match. That run is v8.5.8; v8.5.9 passed on M5, same dates
+(2027-01-01, 0 mismatches, 9 ICT+ signal bars). Without a login the tester waits about 9 minutes on history first. The sim is not a compile check, sees no drawing
+problems, ignores spread, plays a MetaQuotes server (EU summer time, `--gmt` = offset at the last bar), and another broker's candles differ.
 
-## Baselines (v8.5.8, defaults, all loaded bars, 2026-09-15 … 11-30, 77 days)
+## Baselines (v8.5.9, defaults, all loaded bars, 2026-09-15 … 11-30, 77 days)
 
-| Chart | CHoCH (real) | BOS (strong) | sweeps (qual.) | new OB / RCB / QM / RJB | M printed (1R wins) | ICT+ fired (2R wins, exp) | ICT+ with ⚠ |
+| Chart | CHoCH (real) | BOS (strong) | sweeps (qual.) | new OB / RCB / QM | M printed (1R wins) | ICT+ fired | ICT+ with ⚠ |
 |---|---|---|---|---|---|---|---|
-| XAUUSD M5 | 263 (160) | 371 (32) | 847 (208) | 21 / 189 / 78 / 588 | 27 (12/28) | 52 (18/51, +0.06) | 47 |
-| USTEC M5 | 239 (144) | 387 (31) | 832 (201) | 22 / 180 / 49 / 593 | 19 (7/20) | 53 (17/51, 0.00) | 47 |
-| EURUSD M5 | 244 (159) | 408 (44) | 875 (203) | 29 / 191 / 48 / 513 | 15 (7/16) | 52 (24/52, +0.38) | 48 |
-| XAUUSD M1 | 1206 (771) | 1862 (199) | 3984 (804) | 146 / 936 / 277 / 2965 | 115 (66/122) | 223 (72/221, −0.02) | 199 |
-| EURUSD M1 | 1318 (836) | 1940 (233) | 3856 (858) | 132 / 1035 / 296 / 2470 | 80 (35/83) | 204 (81/203, +0.20) | 188 |
+| XAUUSD M5 | 262 (159) | 384 (33) | 893 (223) | 25 / 189 / 77 | 19 (9/20) | 52 | 48 |
+| USTEC M5 | 245 (148) | 400 (31) | 888 (219) | 24 / 185 / 50 | 20 (7/22) | 53 | 47 |
+| EURUSD M5 | 253 (161) | 420 (47) | 945 (226) | 33 / 196 / 48 | 10 (7/10) | 52 | 48 |
+
+One year (2026-01-02 … 12-11, 9 charts M1 / M5 / M15, no spread): M 1708 printed, 2R +0.01R (s.e. 0.034); ICT+ 3704, 2R 0.00R. After spread both are negative.
+v8.5.8 on the same bars: 1890 M, +0.03R; about 56 % of its M signals are on the same bar in v8.5.9. There is **no proven edge**; the v8.5.9 changes are corrections.
+The numbers in the list below were measured on v8.5.8 (77 days); directions still hold, counts are a little lower now.
 
 What the numbers say:
 
@@ -123,17 +126,20 @@ the `smc-mt5-auditor` agent check it. Then correct this skill where the version 
 
 **Fix a compile / runtime error** - table in `references/mql5-rules.md`.
 
-## Known open points (v8.5.8)
+## Known open points (v8.5.9)
 
-- **Limits stopped on their fill bar are losses outside every buffer** (label `✖ M74 filled → SL` and an alert only). The sim
-  reports them as `filled+SL on the same bar`; an EA reading buffer 0 / 1 never sees them.
-- No result tracking for M-setups: the panel `Signal` and `TP1 / gate` rows are filled only on the signal bar itself. ICT+ tracks
-  one trade; a new signal replaces it.
-- `Setup master mode` "Core only" is the same as "All on" (`En(…, true)` for every module).
-- Inputs without effect: `i_dojiMax`, `i_largeMult`, `i_longWick` (flags computed, never read); `i_ssnScore` while the killzone filter
-  is on; `i_rangeLen` / `i_rangeMax` change only the panel text `range`; `i_volLen` only with `i_klVol`; `i_haramiMax` only with
-  `EC_IMM`; `i_starProx` only the `SS` candle tag. `Zone.weak` is never set.
-- One server-to-UTC offset is read at start and used for all history: bars on the other side of a server DST change have their
-  sessions one hour off.
+- Not seen on a real chart when this was written: panel width, PD strip, text overlap, object clean-up on a timeframe change.
+- No result tracking for M-setups: the panel `Signal` and `TP1 / gate` rows are filled only on the signal bar itself. ICT+ tracks one trade; a new signal replaces it.
+- Inputs without effect (their comments say so): `i_dojiMax`, `i_largeMult`, `i_longWick`, "Core only"; `i_rjbWick`, `i_rjbBars`, `i_rjbPend` only with the old RJB rule;
+  `i_ssnScore` while the killzone filter is on; `i_rangeLen` / `i_rangeMax` change only the panel text; `i_volLen` only with `i_klVol`; `Zone.weak` is never set.
+- Auto summer time reads H1 history of last March. Without that history, or on 24/7 symbols, it goes by the server name (MetaQuotes = EU, else US); European-hours indices on EU brokers may need `i_srvDst` by hand.
+- Tapped zones never expire (only untouched ones, 500 bars). Judged intended in the 2027-01 audit: TP1 path check ignores a zone that already holds the entry; the ICT+ stop can lie inside the signal candle.
 - `Bars to calculate` = 5000 is 3.5 days of M1: older setups are missing by design, and the first HTF trend needs time to form.
 - Setup TF structure (ICT+) is simpler than the chart engine: no weak-break wait, no RANGE state.
+
+## Settled questions - do not research again on the same data
+
+- **VWAP** (day / week / New York, bands): no value as filter, level or target on 2026 bars (116 tests, frozen rules failed Aug–Dec). It is a reference line only. Open idea for bars after 2026-12-11:
+  ICT+ on its own side of the day VWAP (+0.19R over the year, kept group not proven profitable).
+- **PD half filter and the new RJB rule**: no edge in the hold-out. All of 2026 is used up for choosing such rules.
+- Year bars exported from the terminal's `.hcc` files contain finished **daily candles at 00:00**: remove them, they leak the future.

@@ -426,7 +426,7 @@ enum ENUM_RPD { RPD_OFF = 0,   // Off
 input group "Range pos (v3.8.7)"
 input bool        rpRow     = true;         // Detailed Range pos row (off = v3.8.6 text)
 input ENUM_RPD    rpDraw    = RPD_EQ;       // Draw the dealing range on the chart
-input bool        i_alRange = false;        // Alert when price closes on the allowed side of the range
+input bool        i_alRange = false;        // Alert: close on the allowed side of the range (needs bias + range filters)
 
 //+------------------------------------------------------------------+
 //| na helpers. double na = NaN (compares false like Pine na).       |
@@ -3782,24 +3782,27 @@ void RangeRow(string &t0, string &t1, color &bg)
    string e = fmtPx(eq), sd = side == 1 ? "BUY" : side == -1 ? "SELL" : "", op = side == 1 ? " < " : " > ", act;
    if(side == 2)            act = "no side (bias) · EQ " + e;
    else if(!f_rpGateOn())   act = (sd == "" ? "" : sd + " · ") + (mcReqPD ? "tight, gate off" : "gate off");
-   else if(side == 0)       act = disc ? "BUY side · SELL > " + e : "SELL side · BUY < " + e;
+   else if(side == 0)       act = disc ? "BUY side · SELL " + (mcPdOKS ? "waived" : "> " + e) : "SELL side · BUY " + (mcPdOKL ? "waived" : "< " + e);
    else if(right)           act = sd + " side" + op + e;
    else if(side == 1 ? mcPdOKL : mcPdOKS) act = sd + " · gate waived";
-   else                     act = "wait " + sd + op + e + " (" + DoubleToString(MathAbs(c - eq) / atr, 1) + "A)";
+   else                     act = "wait " + sd + op + e + " (" + DoubleToString(MathAbs(c - eq) / atr, 1) + " ATR)";
    // line 1: zone, side, price at which the side opens; OTE only for a side the bias lets through
    t1 = f_rpPct(pdPos) + " · " + act + (inOTEbuy && biasOkL ? " · OTE▲" : inOTEsell && biasOkS ? " · OTE▼" : "");
-   if(f_rpGateOn() && right && (pdPos < 0.45 || pdPos > 0.55)) bg = Col(disc ? COL_BULL : COL_BEAR, 75);
+   if(f_rpGateOn() && right && (pdPos < 0.45 || pdPos >= 0.56)) bg = Col(disc ? COL_BULL : COL_BEAR, 75);
    // line 2: room to both edges, position in the higher timeframe's range
-   t0 += "\nroom · HTF";
-   t1 += "\nhigh +" + DoubleToString((rngHi - c) / atr, 1) + "A · low -" + DoubleToString((c - rngLo) / atr, 1) + "A";
+   t0 += "\nroom";
+   t1 += "\nhigh +" + DoubleToString((rngHi - c) / atr, 1) + " · low -" + DoubleToString((c - rngLo) / atr, 1) + " ATR";
    ENUM_TIMEFRAMES tf = g_rpHtfFeed ? g_htfTF : g_biasTF;
    if(PeriodSeconds(tf) > PeriodSeconds(PERIOD_CURRENT) && rpHtfHi > rpHtfLo)
+   {
+      t0 += " · HTF";
       t1 += " · " + f_rpTf(tf) + " " + (c > rpHtfHi ? "above range" : c < rpHtfLo ? "below range" : f_rpPct((c - rpHtfLo) / (rpHtfHi - rpHtfLo)));
+   }
    // line 3, rarely: refused entry > Silver Bullet judges by another side > the range has just changed
    string n = f_rpBlock(true);
    if(n == "") n = f_rpBlock(false);
    if(n != "") bg = Col(CL_ORANGE, 65);
-   else if(sbReqPD && (sbTagL != 0 || sbTagS != 0) && (sbPdPos < 0.5) != disc) n = "◆ SB range: " + f_rpPct(sbPdPos) + " · EQ " + fmtPx(f_rpSbEq());
+   else if(sbReqPD && (sbTagL != 0 || sbTagS != 0) && (!f_rpGateOn() || (sbPdPos < 0.5) != disc)) n = "◆ SB range: " + f_rpPct(sbPdPos) + " · EQ " + fmtPx(f_rpSbEq());
    else if(!isnai(rpJumpBar) && g_bi - rpJumpBar < 6)
       n = "new range (" + (g_bi == rpJumpBar ? "now" : IntegerToString(g_bi - rpJumpBar) + "b ago") + ") · was " + IntegerToString((int)MathFloor(rpJumpOld * 100 + 1e-9)) + "%";
    if(n != "") t1 += "\n" + n;
@@ -3809,30 +3812,30 @@ void RangeDraw()
    LineDel(rpEqLn); LineDel(rpHiLn); LineDel(rpLoLn); LblDel(rpEqLb); LblDel(rpHiLb); LblDel(rpLoLb); BoxDel(rpOteBx);
    rpEqLn = ""; rpHiLn = ""; rpLoLn = ""; rpEqLb = ""; rpHiLb = ""; rpLoLb = ""; rpOteBx = "";
    if(rpDraw == RPD_OFF || !rangeOK || !rangeHolds) return;
-   int    x1 = g_bi - 18, x2 = g_bi + TRADE_BARS, side = f_rpSide();
+   int    x1 = g_bi - 50, x2 = g_bi + TRADE_BARS;                        // pills at the left end: right of the last bar is the dashboard
    double eq = f_rpEq(), fHi = focusMode ? C(0) + focusAtr * atr : DBL_MAX, fLo = focusMode ? C(0) - focusAtr * atr : -DBL_MAX;
-   bool   pill = tpEntryLn == "";                                        // the trade ladder uses the same place
    if(eq <= fHi && eq >= fLo)
    {
       rpEqLn = LineNew(x1, eq, x2, eq, Col(CL_SILVER, 25), STYLE_DASHDOT, 1, false);
-      string s = !mcReqPD || side == 2 ? "" : side == 1 ? " · BUY below" : side == -1 ? " · SELL above" : " · BUY below, SELL above";
-      if(pill) rpEqLb = LblNew(x2, eq, "EQ " + fmtPx(eq) + s, LM_LEFT, Col(CL_GRAY, 20), CL_WHITE, drawSize);
+      bool lim = mcReqPD && biasOkL && !(mcPdWaive && htfB > 0 && extDir > 0), lis = mcReqPD && biasOkS && !(mcPdWaive && htfB < 0 && extDir < 0);
+      string s = (lim ? " · BUY below" : "") + (lis ? (lim ? ", " : " · ") + "SELL above" : "");
+      rpEqLb = LblNew(x1, eq, "EQ " + fmtPx(eq) + s, LM_RIGHT, Col(CL_GRAY, 20), CL_WHITE, drawSize);
    }
    if(rpDraw != RPD_ALL) return;
    if(rngHi <= fHi)
    {
-      rpHiLn = LineNew(rngHiBar, rngHi, x2, rngHi, Col(CL_SILVER, 45), STYLE_SOLID, 1, false);
-      if(pill) rpHiLb = LblNew(x2, rngHi, "Range high " + fmtPx(rngHi), LM_LEFT, Col(CL_GRAY, 20), CL_WHITE, drawSize);
+      rpHiLn = LineNew(MathMin(x1, rngHiBar), rngHi, x2, rngHi, Col(CL_SILVER, 45), STYLE_SOLID, 1, false);
+      rpHiLb = LblNew(MathMin(x1, rngHiBar), rngHi, "Range high " + fmtPx(rngHi), LM_RIGHT, Col(CL_GRAY, 20), CL_WHITE, drawSize);
    }
    if(rngLo >= fLo)
    {
-      rpLoLn = LineNew(rngLoBar, rngLo, x2, rngLo, Col(CL_SILVER, 45), STYLE_SOLID, 1, false);
-      if(pill) rpLoLb = LblNew(x2, rngLo, "Range low " + fmtPx(rngLo), LM_LEFT, Col(CL_GRAY, 20), CL_WHITE, drawSize);
+      rpLoLn = LineNew(MathMin(x1, rngLoBar), rngLo, x2, rngLo, Col(CL_SILVER, 45), STYLE_SOLID, 1, false);
+      rpLoLb = LblNew(MathMin(x1, rngLoBar), rngLo, "Range low " + fmtPx(rngLo), LM_RIGHT, Col(CL_GRAY, 20), CL_WHITE, drawSize);
    }
    bool up = bullRange && biasOkL, dn = bearRange && biasOkS;
    double ot = up ? oteBuyTop : oteSellTop, ob = up ? oteBuyBot : oteSellBot;
    if((up || dn) && ob <= fHi && ot >= fLo)
-      rpOteBx = BoxNew(x1, ot, x2, ob, Col(up ? COL_BULL : COL_BEAR, 60), STYLE_DOT, up ? COL_BULL : COL_BEAR, 94, up ? "OTE buy" : "OTE sell",
+      rpOteBx = BoxNew(g_bi - 18, ot, x2, ob, Col(up ? COL_BULL : COL_BEAR, 60), STYLE_DOT, up ? COL_BULL : COL_BEAR, 94, up ? "OTE buy" : "OTE sell",
                        up ? COL_BULL : COL_BEAR, drawSize, HA_LEFT, VA_CENTER);
 }
 
@@ -3953,14 +3956,14 @@ void Alerts()
    // Range pos: once per visit, re-armed when price has been beyond 60 % / 40 % on the other side. Tracked on history too, Notify is silent there
    if(f_rpGateOn())
    {
-      if(pdPos > 0.60) rpArm = 1; else if(pdPos < 0.40) rpArm = -1;
       int  sd = f_rpSide();
       bool onL = sd == 1 && rpArm == 1 && pdPos < 0.5, onS = sd == -1 && rpArm == -1 && pdPos >= 0.5;
       if(onL || onS)
       {
          rpArm = 0;
-         Notify(i_alRange, "Range pos: " + (onL ? "BUY side, close below EQ " : "SELL side, close above EQ ") + fmtPx(f_rpEq()));
+         Notify(i_alRange, "[CTX] Range pos: price on the " + (onL ? "BUY side, below EQ " : "SELL side, above EQ ") + fmtPx(f_rpEq()));
       }
+      if(pdPos > 0.60) rpArm = 1; else if(pdPos < 0.40) rpArm = -1;      // after the test: one bar may cross from end to end
    }
    if(!g_live) return;
    int tL = finalTierL, tS = finalTierS;

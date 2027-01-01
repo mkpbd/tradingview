@@ -6,7 +6,7 @@
 //|     so the indicator runs its incremental (real-time) path.      |
 //|  2. At the end a second handle B (different font input = a new  |
 //|     instance) recalculates the whole history in one pass.        |
-//|  3. All 16 data-window buffers of A and B are compared bar by    |
+//|  3. All 20 data-window buffers of A and B are compared bar by    |
 //|     bar. Any difference = repaint / history-vs-live mismatch.    |
 //|  Usage: put SMC_v8.5.9_MT5.ex5 in MQL5/Indicators/SMC/, run this |
 //|  EA in the Strategy Tester (any symbol / TF, "Open prices only"  |
@@ -15,7 +15,7 @@
 #property version "1.00"
 
 #define IND "SMC\\SMC_v8.5.9_MT5"
-#define NB  17
+#define NB  20
 
 int      hA = INVALID_HANDLE;
 datetime lastBar = 0;
@@ -78,7 +78,7 @@ void OnDeinit(const int reason)
    PrintFormat("SMC v8.5.9 repaint test: %d values compared, %d mismatches. ICT+ signal bars=%d, event bars=%d (live pass).",
                cmp, bad, nSig, nEvt);
    if(bad > 0) Print("first mismatch: ", first);
-   else Print("PASS: live (bar-by-bar) and full-history results are identical for all 16 buffers.");
+   else Print("PASS: live (bar-by-bar) and full-history results are identical for all ", NB, " buffers (VWAP band is off by default: 18 / 19 are empty).");
    IndicatorRelease(hB);
    IndicatorRelease(hA);
 }

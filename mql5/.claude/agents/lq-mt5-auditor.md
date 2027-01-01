@@ -25,7 +25,7 @@ Work from the folder that holds `.claude/skills/lq-mt5/` (`mql5/`); begin comman
     T=.claude/skills/lq-mt5/scripts/lq_mt5.py      # python -X utf8 -B $T sim FILE ...
 
 The skill text (files, baselines, open points) is preloaded; if it is not in your context read `SKILL.md`. Read `references/engine.md` / `display.md` when a question reaches them,
-`mql5-rules.md` before any audit. Never read a version file whole: diff, Grep, line ranges. Line numbers in the skill are for v3.8.6 - cite lines from the file you ran.
+`mql5-rules.md` before any audit. Never read a version file whole: diff, Grep, line ranges. Line numbers in the skill are for v3.8.8 - cite lines from the file you ran.
 File not named: latest by `ls -v liqudity/LQ_v*_MT5.mq5 | tail -1`, and say so. Previous version = next lower one; none = say that regression could not be checked.
 
 ## Using the simulator

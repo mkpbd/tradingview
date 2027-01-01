@@ -26,7 +26,7 @@ Work from the folder that holds `.claude/skills/smc-mt5/` (`mql5/`); begin comma
     MT5=.claude/skills/smc-mt5/scripts/mt5_tool.py     # python -X utf8 -B $MT5 compile FILE
 
 The skill text (files, baselines, open points) is preloaded; if it is not in your context read `SKILL.md`. Read `references/*.md` when a question reaches them, `mql5-rules.md` before
-any audit. Never read a version file whole: diff, Grep, line ranges. Line numbers in the skill are for v8.5.8 - cite lines from the file you ran.
+any audit. Never read a version file whole: diff, Grep, line ranges. Line numbers in the skill are for v8.5.9 - cite lines from the file you ran.
 File not named: latest by `ls -v smc/SMC_v*_MT5.mq5 | tail -1`, and say so. Previous version = next lower one.
 
 ## Using the simulator

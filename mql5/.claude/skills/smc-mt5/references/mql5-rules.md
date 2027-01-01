@@ -19,7 +19,12 @@
 - Local names may hide the functions `O H L C` - call them before declaring such a variable, or use other names.
 - File must stay UTF-8 (BOM) - labels contain ▲ ★ ⏳. Do not rewrite it with a tool that changes the encoding.
 - Arrays from `OnCalculate` are set non-series here: index 0 = oldest. `CopyBuffer` in an EA uses shift 0 = forming bar.
-- In the Strategy Tester `TimeGMT()` equals server time, so auto GMT = 0 there and sessions differ from a live chart: set `i_srvGmt` in tests about killzones.
+- In the Strategy Tester `TimeGMT()` equals server time. v8.5.9 assumes GMT+2 / +3 there when the symbol has no Sunday session and prints it; older versions ran with offset 0 (sessions 2–3 h off).
+- An object text shows 63 characters at most: keep panel values shorter.
+- `PFX` carries an instance id (v8.5.9): on a timeframe change the new copy can start before the old `OnDeinit`. The canvas name must not start with `PFX`, `ResetAll` deletes that prefix.
+- `DRAW_LINE` buffers need `EMPTY_VALUE` on every path, also before an early `return` in `OnCalculate`. A dash / dot style needs width 1.
+- Boxes are painted in list order and overwrite each other; `BoxRec.bg = true` puts a fill under all others.
+- A comment with `word =` inside an `enum` breaks the simulator's translator.
 - A non-visual test has no chart: check drawings on a real chart or in the visual tester.
 
 For any other MQL5 API detail, look it up (Context7 or mql5.com/docs) instead of relying on memory.
@@ -45,6 +50,6 @@ function missing in `scripts/sim/mql_shim.h`: add it there.
 | `parameter conversion not allowed` | array or struct passed without `&`; `const` missing |
 | `possible loss of data due to type conversion` | `datetime` / `long` to `int`; cast on purpose |
 | `array out of range` (Experts log, indicator stops) | index kept across `ARemove`, or an offset before bar 0. The sim stops with the same message |
-| `cannot load custom indicator [4002]` / `4802` | iCustom parameter list / path: must be `SMC\\SMC_v8.5.8_MT5` with the .ex5 under `MQL5/Indicators/SMC/` |
+| `cannot load custom indicator [4002]` / `4802` | iCustom parameter list / path: must be `SMC\\SMC_v8.5.9_MT5` with the .ex5 under `MQL5/Indicators/SMC/` |
 | chart shows the old version | .ex5 not deployed, or the indicator must be removed and attached again |
 | slow on load | `Bars to calculate` too large; a loop over all bars inside `ProcessBar` |

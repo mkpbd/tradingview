@@ -144,6 +144,9 @@ inline datetime TimeGMT() { return TimeCurrent() - g_sim.gmt * 3600; }
 enum { MQL_TESTER = 6 }; enum { SUNDAY = 0 };
 inline int64 MQLInfoInteger(int) { return 0; }                                                     // the simulator plays a live chart, not the tester
 inline bool SymbolInfoSessionTrade(const string &, int, unsigned, datetime &, datetime &) { return false; }
+enum { TERMINAL_CONNECTED = 6 }; inline int64 TerminalInfoInteger(int) { return 1; }
+enum { ACCOUNT_SERVER = 3 }; inline string AccountInfoString(int) { return MStr(std::string("MetaQuotes-Demo")); }
+inline uint64 GetTickCount64() { return 123456; }
 
 inline datetime SimTfOpen(datetime t, ENUM_TIMEFRAMES tf)
 {
@@ -175,7 +178,8 @@ inline int CopyRates(const string &, ENUM_TIMEFRAMES tf, datetime from, datetime
    for(int i = 0; i < n; i++) out.d[i] = v[a + i];
    if(extra) { MqlRates r = {ft0, fb.o, fb.o, fb.o, fb.o, 1, 0, 0}; out.d[n] = r; }
    else { out.d[n - 1].high = std::max(out.d[n - 1].high, fb.o); out.d[n - 1].low = std::min(out.d[n - 1].low, fb.o); out.d[n - 1].close = fb.o; }
-   (void)to;
+   int keep = out.n; while(keep > 0 && out.d[keep - 1].time > to) keep--;
+   if(keep < out.n) out.resize(keep, 64);
    return out.n;
 }
 

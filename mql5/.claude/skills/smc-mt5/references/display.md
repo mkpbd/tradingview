@@ -1,4 +1,4 @@
-# Reading the chart, panel and buffers (SMC MT5 v8.5.8)
+# Reading the chart, panel and buffers (SMC MT5 v8.5.9)
 
 ## Labels
 | Text | Meaning |
@@ -21,6 +21,8 @@ many ICT+ signals push old ones out. The tooltip of a signal label holds entry, 
 - Dotted thin = BSL / SSL, thick dashed orange = pool, grey = PDH / PDL / PWH / PWL.
 - Captions: `OB▲★ T1` `BRK▼` `RCB▲` `RJB▼ ?` `QM▲` `KL★`, suffixes ` FLIP`, ` ⚠SWEEP REQ`, ` IDM✓`, ` ⇈PROP`, ` ★★` (see engine.md). Dashed border = breaker, flipped,
   unconfirmed or OB without a sweep. Grey = broken. Borderless box = FVG. Background tint = HTF bias.
+- Right of the last bar: red / green strip = premium / discount of the leg, dashed line = EQ, dotted box = OTE, blue lines = HTF range (`i_pdDraw`). Yellow line = VWAP (`i_vw`; empty for the first 30 minutes of a period).
+- `RJB▲ raid · CHoCH` = rejection block whose wick ran a swing, confirmed by a CHoCH. `D32` / `P68` in an ICT+ label = % of the leg.
 - ICT+ dashed box `RB▲ H1`, `hCHoCH▼ zone H1`; dashed line = CISD level. Dotted grey box = dead setup.
 
 ## Panel (last **closed** bar)
@@ -34,11 +36,13 @@ many ICT+ signals push old ones out. The tooltip of a signal label holds entry, 
 | PD array | % of the leg · HTF % (`deep` = beyond 75 / 25) |
 | Session | killzone now; `⛔` or `outside killzones` = M-setups cannot print on forex / CFD |
 | Watch | pending limit, or the nearest HTF-side zone - a suggestion, not a signal |
-| ICT+ H1 | last ICT+ signal with result (`open`, `TP1 ✔ running`, `✖ SL`) or last event `waiting retest` |
+| Sell arrays ▲ / Buy arrays ▼ | two nearest arrays above / below price, distance in ATR. `✓` right half of the leg, `✓✓` also of the HTF range |
+| ICT+ H1 | last ICT+ signal with result (`open`, `TP1 ✔ running`, `✖ SL`) |
+| ICT+ setup | newer setup event and its state (`waiting retest` / `waiting confirm` / `ended`), else SL and TP1–3 of the last signal |
 
 ## Buffers (iCustom / Data Window; `EMPTY_VALUE` = none)
-0 / 1 long / short score (0 = no signal, > 0 on the signal or limit-fill bar) · 2 zones · 3 levels · 4 break touches · 5 CISD reliability · 6 zone departure · 7 PD % · 8 displacement ·
-9 internal break · 10 weak break · **11 reject code** · 12 arrival · 13 HTF PD % · **14 ICT+ signal** ±1, ±2 = ★ · **15 ICT+ event bits** 1 RB▲ 2 RB▼ 4 hCHoCH▲ 8 hCHoCH▼ 16 CISD▲ 32 CISD▼.
+0 / 1 long / short score (0 = no signal, > 0 on the signal or limit-fill bar, < 0 = limit filled and stopped on that bar; test `v > 0 && v != EMPTY_VALUE`) · 2 zones · 3 levels · 4 break touches · 5 CISD reliability · 6 zone departure · 7 PD % · 8 displacement ·
+9 internal break · 10 weak break · **11 reject code** · 12 arrival · 13 HTF PD % · **14 ICT+ signal** ±1, ±2 = ★ · **15 ICT+ event bits** 1 RB▲ 2 RB▼ 4 hCHoCH▲ 8 hCHoCH▼ 16 CISD▲ 32 CISD▼ · **16 RJB bits** 1 bull 2 bear confirmed, 4 bull 8 bear first retest · 17 VWAP, 18 / 19 ±1 SD.
 Read shift 1: the forming bar is always empty. Entry, SL and TP are in no buffer.
 
 ## Why no M-signal?

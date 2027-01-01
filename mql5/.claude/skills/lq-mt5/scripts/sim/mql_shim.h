@@ -106,12 +106,13 @@ struct SimEnv
    ENUM_TIMEFRAMES tf = PERIOD_M5;
    std::string sym = "XAUUSD";
    int digits = 2;
-   int gmt = 2;
+   int gmt = 2, dst = 0;          // winter offset of the server clock; its summer time: 0 none, 1 US dates, 2 EU dates
    std::vector<SimBar> bars;      // chart bars, last one = forming
    int now = 0;                   // index of the forming bar the indicator may see
    std::unordered_map<std::string, std::string> objText;
    std::unordered_map<std::string, int> objType;
    size_t objPeak = 0;
+   std::set<std::string> hidden;  // OBJ_NO_PERIODS: kept by the terminal, not drawn
 };
 extern SimEnv g_sim;
 #define _Symbol MStr(g_sim.sym)
@@ -139,7 +140,20 @@ inline std::string SimTime(datetime t) { MqlDateTime s; TimeToStruct(t, s); char
 inline string TimeToString(datetime t, int = 0) { return MStr(SimTime(t)); }
 inline datetime TimeCurrent() { return g_sim.bars[g_sim.now].t; }
 inline datetime TimeTradeServer() { return TimeCurrent(); }
-inline datetime TimeGMT() { return TimeCurrent() - g_sim.gmt * 3600; }
+inline datetime SimSunday(int y, int m, int n) { int64 d = SimDays(y, m, n ? 1 : 31); return (n ? d + (7 - (d + 4) % 7) % 7 + 7 * (n - 1) : d - (d + 4) % 7) * 86400; }   // n-th Sunday; 0 = last (31-day month)
+inline datetime TimeGMT()
+{
+   datetime u = TimeCurrent() - g_sim.gmt * 3600; if(!g_sim.dst) return u;
+   MqlDateTime s; TimeToStruct(u, s); bool us = g_sim.dst == 1;
+   datetime on = us ? SimSunday(s.year, 3, 2) + 7 * 3600 : SimSunday(s.year, 3, 0) + 3600, off = us ? SimSunday(s.year, 11, 1) + 6 * 3600 : SimSunday(s.year, 10, 0) + 3600;
+   return u - 3600 >= on && u - 3600 < off ? u - 3600 : u;
+}
+enum { MQL_TESTER = 6 }; enum { SUNDAY = 0 };
+inline int64 MQLInfoInteger(int) { return 0; }                                                     // the simulator plays a live chart, not the tester
+inline bool SymbolInfoSessionTrade(const string &, int, unsigned, datetime &, datetime &) { return false; }
+enum { TERMINAL_CONNECTED = 6 }; inline int64 TerminalInfoInteger(int) { return 1; }
+enum { ACCOUNT_SERVER = 3 }; inline string AccountInfoString(int) { return MStr(std::string("MetaQuotes-Demo")); }
+inline uint64 GetTickCount64() { return 123456; }
 
 inline datetime SimTfOpen(datetime t, ENUM_TIMEFRAMES tf)
 {
@@ -171,14 +185,17 @@ inline int CopyRates(const string &, ENUM_TIMEFRAMES tf, datetime from, datetime
    for(int i = 0; i < n; i++) out.d[i] = v[a + i];
    if(extra) { MqlRates r = {ft0, fb.o, fb.o, fb.o, fb.o, 1, 0, 0}; out.d[n] = r; }
    else { out.d[n - 1].high = std::max(out.d[n - 1].high, fb.o); out.d[n - 1].low = std::min(out.d[n - 1].low, fb.o); out.d[n - 1].close = fb.o; }
-   (void)to;
+   int keep = out.n; while(keep > 0 && out.d[keep - 1].time > to) keep--;
+   if(keep < out.n) out.resize(keep, 64);
    return out.n;
 }
 
 // ---- chart objects: text store only ----
 void SimLabel(const std::string &n, const std::string &txt);
 template<typename... A> bool ObjectCreate(int64, const string &n, int type, A...) { g_sim.objType[n.s] = type; g_sim.objText[n.s] = ""; g_sim.objPeak = std::max(g_sim.objPeak, g_sim.objType.size()); return true; }
-template<typename... A> bool ObjectSetInteger(int64, const string &, int, A...) { return true; }
+void SimHide(const std::string &n, int prop, int64 v);
+template<typename... A> bool ObjectSetInteger(int64, const string &, int, int, int64, A...) { return true; }     // property with a modifier
+inline bool ObjectSetInteger(int64, const string &n, int prop, int64 v) { SimHide(n.s, prop, v); return true; }
 template<typename... A> bool ObjectSetDouble(int64, const string &, int, A...) { return true; }
 template<typename... A> bool ObjectMove(int64, const string &, A...) { return true; }
 inline bool ObjectDelete(int64, const string &n) { g_sim.objText.erase(n.s); return g_sim.objType.erase(n.s) > 0; }
@@ -191,7 +208,7 @@ template<typename... A> double ChartGetDouble(A...) { return 0; }
 template<typename... A> bool ChartSetInteger(A...) { return true; }
 template<typename... A> bool ChartSetDouble(A...) { return true; }
 inline bool ChartTimePriceToXY(int64, int, datetime, double, int &x, int &y) { x = 0; y = 0; return false; }
-inline void ChartRedraw(int64 = 0) {}
+inline void ChartRedraw(int64 = 0) {} inline bool EventSetTimer(int) { return true; } inline void EventKillTimer() {}
 inline bool TextSetFont(const string &, int) { return true; }
 inline bool TextGetSize(const string &s, uint &w, uint &h) { w = (uint)s.s.size() * 6; h = 12; return true; }
 inline uint ColorToARGB(color c, uchar a = 255) { return ((uint)a << 24) | (uint)c; }

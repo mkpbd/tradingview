@@ -4,13 +4,14 @@
   python -X utf8 mt5_tool.py compile FILE.mq5 [...]       compile a temporary copy, print errors / warnings (project files untouched)
   python -X utf8 mt5_tool.py compile FILE.mq5 --keep      compile in place: writes FILE.ex5 next to the source
   python -X utf8 mt5_tool.py deploy FILE.mq5 [--force]    copy .mq5 + .ex5 into the terminal (MQL5/Indicators, Experts or Scripts + /SMC)
-  python -X utf8 mt5_tool.py tester EA_NAME --sym XAUUSD --tf M1 --from 2026.11.17 --to 2026.12.02 [--timeout 900]
+  python -X utf8 mt5_tool.py tester EA_NAME --sym XAUUSD --tf M1 --from 2026.11.17 --to 2026.12.02 [--timeout 1500]
                                                           run SMC/EA_NAME.ex5 in the Strategy Tester (open prices), print its journal lines
 
 compile works while the terminal is open. tester needs it closed: this script never closes it, it stops and says so.
-Exit codes: 0 ok, 1 error / compile errors, 4 terminal is open (tester not run).
+Exit codes: 0 ok, 1 error / compile errors, 2 tester run did not finish, 3 finished without a PASS, 4 terminal is open (tester not run).
+Without a login the tester first waits about 9 minutes on history synchronization; that is not a hang.
 """
-import glob, hashlib, os, shutil, subprocess, sys, tempfile, time
+import glob, hashlib, os, re, shutil, subprocess, sys, tempfile, time
 
 INST = os.environ.get('MT5_DIR') or r'C:\Program Files\MetaTrader 5'
 
@@ -64,17 +65,30 @@ def tester(a):
     t0 = time.time()
     p = subprocess.Popen([os.path.join(INST, 'terminal64.exe'), '/config:' + ini])
     try:
-        p.wait(int(o.get('--timeout', 900)))
+        p.wait(int(o.get('--timeout', 1500)))
     except subprocess.TimeoutExpired:
         print('no result after the timeout; the terminal started by this script (pid %d) is still working' % p.pid)
         return 1
     tid = os.path.basename(d)
     logs = glob.glob(os.path.join(d, 'Tester', 'logs', '*.log')) + glob.glob(os.path.join(os.environ['APPDATA'], 'MetaQuotes', 'Tester', tid, '*', 'logs', '*.log'))
+    since = time.strftime('%H:%M:%S', time.localtime(t0))
+    seen = []
     for lg in logs:
-        if os.path.getmtime(lg) >= t0:
-            L = open(lg, encoding='utf-16', errors='replace').read().splitlines()
-            print('--', lg)
-            print('\n'.join(x for x in L[-400:] if any(k in x for k in ('SMC', 'PASS', 'mismatch', 'rror', 'failed'))))
+        if os.path.getmtime(lg) < t0:
+            continue
+        # a log holds the whole day: keep only the lines of this run
+        L = [x for x in open(lg, encoding='utf-16', errors='replace').read().splitlines()
+             if len(x.split('\t')) > 3 and (x.split('\t')[2] >= since or time.localtime().tm_yday != time.localtime(t0).tm_yday)]
+        seen += L
+        print('--', lg)
+        print('\n'.join(x for x in L if any(k in x for k in ('SMC', 'PASS', 'mismatch', 'rror', 'failed', 'interrupted', 'unexpected', 'Test passed'))))
+    # "Test passed" is only MetaTrader saying the run ended; the verdict is the line the EA prints
+    if any('interrupted' in x or 'unexpected end' in x for x in seen) or not any('Test passed' in x for x in seen):
+        print('NO RESULT: the test did not run to its end (terminal closed, or history not loaded). This is not a pass.')
+        return 2
+    if not any(re.search(r'\bPASS\b', x) for x in seen) or any(re.search(r'\bFAIL\b|copy failed|iCustom . failed|first mismatch', x) for x in seen):
+        print('NOT PASSED: no PASS line from the EA in this run; read the lines above.')
+        return 3
     return 0
 
 

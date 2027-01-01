@@ -3,6 +3,7 @@
 SimEnv g_sim;
 int g_simAlerts = 0;
 std::vector<Arr<double>*> g_simBuf;
+void SimHide(const std::string &n, int prop, int64 v) { if(prop == OBJPROP_TIMEFRAMES && n.find("_t") != std::string::npos) { if(v == OBJ_NO_PERIODS) g_sim.hidden.insert(n); else g_sim.hidden.erase(n); } }
 bool ObjectSetString(int64, const string &n, int prop, const string &v) { if(prop == OBJPROP_TEXT) g_sim.objText[n.s] = v.s; return true; }
 string ObjectGetString(int64, const string &n, int) { auto it = g_sim.objText.find(n.s); return it == g_sim.objText.end() ? MStr() : MStr(it->second); }
 static bool sOut = false;
@@ -52,7 +53,7 @@ static void PrintTable(const char *id, int rows)
       for(int k = 0; k < 2; k++) for(int q = 0; q < 4; q++)
       {
          auto it = g_sim.objText.find((PFX + MStr(id) + MStr(k ? "_t1_" : "_t0_") + IntegerToString(r) + MStr("_") + IntegerToString(q)).s);
-         if(it != g_sim.objText.end() && it->second != "" && it->second != " ") c[k] += (c[k].empty() ? "" : " // ") + it->second;
+         if(it != g_sim.objText.end() && !g_sim.hidden.count(it->first) && it->second != "" && it->second != " ") c[k] += (c[k].empty() ? "" : " // ") + it->second;
       }
       if(!c[0].empty()) printf("PNL|%s|%s\n", c[0].c_str(), c[1].c_str());
    }
@@ -66,7 +67,7 @@ int main(int argc, char **argv)
    {
       std::string k = argv[a]; auto nx = [&]() { if(a + 1 >= argc) SimDie("missing value for " + k); return std::string(argv[++a]); };
       if(k == "--csv") csv = nx(); else if(k == "--sym") g_sim.sym = nx(); else if(k == "--digits") g_sim.digits = atoi(nx().c_str());
-      else if(k == "--gmt") g_sim.gmt = atoi(nx().c_str()); else if(k == "--bars") bars = atoi(nx().c_str());
+      else if(k == "--gmt") g_sim.gmt = atoi(nx().c_str()); else if(k == "--dst") g_sim.dst = atoi(nx().c_str()); else if(k == "--bars") bars = atoi(nx().c_str());
       else if(k == "--from") from = atoll(nx().c_str()); else if(k == "--to") to = atoll(nx().c_str());
       else if(k == "--tf") { std::string v = nx(); bool ok = false; for(const SimTf &x : SIM_TF) if(v == x.n) { g_sim.tf = x.p; ok = true; } if(!ok) SimDie("unknown timeframe " + v); }
       else if(k == "--set") sets.push_back(nx()); else if(k == "--panel") panel = true; else if(k == "--quick") one = true;
@@ -98,7 +99,7 @@ int main(int argc, char **argv)
    for(int k = n0 + 1; k <= n; k++) prev = Tick(k, prev);
    sOut = false;
    printf("INFO|offline M1 export|%s|%s|%d|%d\n", SimTime(g_sim.bars[n0 - 1].t).c_str(), SimTime(g_sim.bars[n - 2].t).c_str(), n - n0, n);
-   if(panel) { PrintTable("D", 12); PrintTable("G", 5); }
+   if(panel) { PrintTable("D", 16); PrintTable("G", 5); }
    if(!one)
    {
       Snap A = Grab(n);

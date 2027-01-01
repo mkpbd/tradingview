@@ -1,4 +1,4 @@
-# SMC MT5 signals (v8.5.8)
+# SMC MT5 signals (v8.5.9)
 
 ## Path 1 · M-setups
 
@@ -73,7 +73,9 @@ Example: 31 = long side stopped by the killzone, nothing on the short side. The 
 
 ### Limits
 M74 always, and any signal whose candle is ≥ `i_autoRet` (1.5) ATR, becomes a limit: entry at the FVG edge / half of the candle, valid 12 bars (M74: 20).
-One per side; a new one replaces it. SL is tested before entry: SL reached on the fill bar = `✖ … → SL`, in no buffer. A fill prints a
+v8.5.9: a limit is not armed when TP1 is already traded, and is cancelled (`TP1 first`) when price reaches TP1 before the entry. `i_entryPx` zone edge / candle 50 % and M10 RETEST are real limits now; M10 BOTH = market entry + a limit.
+A POI is dropped when a close breaks its zone. A continuation module that the gate / PD block refuses no longer hides a valid reversal bid on the same bar.
+One per side; a new one replaces it. SL is tested before entry: SL reached on the fill bar = `✖ … → SL`, a negative score in buffer 0 / 1. A fill prints a
 normal signal on the fill bar. Market entry = close of the signal bar.
 
 ## Path 2 · ICT+ (`IxRun`, 3164)
