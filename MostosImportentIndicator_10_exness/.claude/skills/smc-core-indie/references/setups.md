@@ -91,6 +91,11 @@ first candle of the up-run; wick instead with `ix_cd_close` off), once per refer
 drawn dashed with `ix_cd_lvl`, label `CISD▼`, marker 5. Stop reference = the leg high. Mirror → BUY,
 marker 4. This is independent of the engine's own `CISD` label (which needs a sweep, not a trend).
 
+**v8.5.13, `ix_cd_tf = HTF` (default):** CISD is searched on closed HTF candles instead (`f_cdh`, once per HTF candle, pairing `hm`):
+trend = HTF bias before that candle, reference = open of the first candle of the series that made the leg extreme, leg >= `ix_cd_imp` x
+mean range of 14 HTF candles, one per reference. Label / line / signal carry the TF (`CISD▼ 1h`). Retest = the level only; life =
+`ix_win` HTF candles; `Close` invalidation = HTF close. 1h+ charts (pairing D / W) keep the chart-TF CISD unless HTF is Manual. Engine CISD labels, lines and the `Last event` entry are hidden in this mode.
+
 ### Retest → confirmation
 For every setup in state 1 or 2, each bar:
 

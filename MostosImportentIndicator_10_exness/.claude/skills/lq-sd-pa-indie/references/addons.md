@@ -9,14 +9,18 @@ All three follow one contract, and a new module should follow it too:
 
 They run after the zone engine (M13), in this order, on closed bars only.
 
-## ICT Unicorn (v3.8.7) — `uni_step`, `uni_add`, `uni_cap`; params `show_uni`, `uni_win`, `uni_max`
+## HTF Unicorn + CRT (own indicator LQ ICT since v3.8.14) — `hx_close`, `hx_uni`, `hx_mss`, `uni_add`, `crt_add`, `hx_live`
 
-Mark only, no signal.
-1. `zone_flip(..., is_brk=True)` (a zone closed through **with** a recent sweep and structure break behind
-   it → breaker) pushes the breaker band to `uni_p` (pending, max 6).
-2. Within `uni_win` bars a same-side, non-inverted FVG that overlaps the band creates a `Uni`: the
-   intersection breaker ∩ FVG (purple box, label `UNICORN ▲` / `UNICORN ▼`).
-3. Later: first touch → ` ·tapped`; a close through → ` ✖` (dead, dotted, faded). `uni_max` kept on chart.
+Marks only. Both run on the closed HTF candles of the HTF FVG POI builder (`poi_tf`, Auto: 1m→15m, 3m→30m, 5m→1h, 10m→2h,
+15m / 30m→4h, else D), known one chart bar after the HTF close. Changing `poi_tf` also changes the POI and so main signals.
+v3.8.7–v3.8.12 had a chart-TF Unicorn instead (breaker zone ∩ FVG, `uni_step`).
+
+- **Unicorn** (`show_uni`, `uni_win` 30, `uni_sz` 0.25, `uni_full`, `uni_max`): 2-candle pivots → leg that runs the earlier
+  opposite swing (`✕ SSL` / `✕ BSL`) → HTF close through the swing with body ≥ 50 % → breaker = last candle of the swing's
+  colour (dashed) → largest FVG overlap of the leg, waits 2 HTF candles (dotted) → zone. Same zone counts as SMC v8.5.9 `HTF`.
+  ` ·tapped` on first touch; ` ✖` on an HTF close through, a chart close beyond the sweep, or 30 HTF candles.
+- **CRT** (`crt_on`, `crt_rng` 1.2, `crt_life` 3, `crt_max`): candle 1 range ≥ 1.2 HTF ATR, candle 2 takes exactly one side and
+  closes inside; target = other side. Ends ` ✓target`, ` ✖` (chart close beyond the sweep), ` ·expired`. Measured edge ≈ 0.
 
 ## Dual Trap (v3.8.8, graded in v3.8.10) — `dt_step`, `dt_q`, `dt_fire`, `dt_track`, `dt_extra_ok`
 
@@ -85,3 +89,8 @@ No result tracker (unlike Dual Trap).
 
 Alert proxies: plots 16–23 = `hs_mk[0..7]`: new supply, new demand, supply 50 % mitigated, demand 50 %
 mitigated, bearish sweep + confirmation, bullish sweep + confirmation, confirmed SELL, confirmed BUY.
+
+## VWAP (own indicator LQ ICT since v3.8.14) — `vwap_step`, `vwap_w`; params `vw_on`, `vw_anchor`, `vw_color`, `vw_width`
+
+Display only. HLC3 x `self.volume`, restarted per UTC day or Monday week, updated on closed bars; zero / missing volume
+counts as 1. NaN on the first bar of a period. Four plots, one per width, no drawing changes.

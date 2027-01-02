@@ -96,6 +96,9 @@ dashed pale gold breaker box, dotted green / red FVG box, `✕ SSL` / `✕ BSL` 
 dotted CE line. ICT+: dashed green / red box = hidden-CHoCH detection zone; dashed line = hCHoCH break
 level or CISD reference.
 
+v8.5.12: dashed green / red line `IDM · RCB▲` = untaken inducement of the nearest drawn zone below / above price (one per side);
+`IDM✕` = taken here (last 20); `RJB▲ raid · CHoCH` caption sits at the wick tip; Watch row adds `IDM <price>` or `IDM✓`.
+
 ## Panel rows (`draw_panel`, 3820)
 
 v8.5.11: no `Signal` / `TP1 / gate` / `Arrival` rows; `4-factor` reads `(HTF·trend·dep·liq)` with a live third mark;

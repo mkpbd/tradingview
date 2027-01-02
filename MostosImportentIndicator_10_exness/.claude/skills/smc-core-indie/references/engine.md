@@ -150,6 +150,12 @@ merged into it (not for SR / RJB).
 | `QM` | after a CHoCH▲, within 60 bars price trades below the latest confirmed swing low → zone from that low to the new low (mirror) | |
 | `RJB` | previous candle with a wick ≥ 50 % of range and the next bar staying off its body → the wick. Pending (`?`): deleted after 2 bars without an FVG next to it, confirmed by a same-side BOS, expires after 15 bars | wick |
 
+**v8.5.12, `rjb_rule` default:** `RJB` candidate = previous bar whose wick is a 5-bar extreme, >= `rjb_min` (0.30) ATR, not exceeded
+by the next bar, in the right half of the leg (`rj_pd`), with an untaken 5/5 swing run in the last 4 bars (`rjb_raid`). It stays
+invisible and unused until a CHoCH / BOS within `rjb_shift` (30) bars, then is drawn and lives 200 bars. The row above = `Old`.
+`IDM✓` is also set when one candle takes the inducement and reaches the zone (v8.5.11 and older miss that, 14-24 % of cases), and
+the swing must be younger than the zone. IDM feeds no signal or score: on taps it helped RCB slightly and hurt RJB, unproven.
+
 Life of a zone:
 
 - **tapped** when price enters; `fifty_hit` at the midpoint; a new **touch** counts when the previous bar

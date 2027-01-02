@@ -28,6 +28,8 @@ API up there before using a call that is not already in the file.
 | `number of indicator outputs (15) must be greater or equal to the number of indicator plots (17)` | `@plot.fill` counts as a plot and needs its own return value | drop the fill (the TEMA port did), or return a value for it once its type is known |
 | `exceeded the limit 100 of drawing changes per bar update` | more than 100 `chart.draw` + `chart.erase` in one update | see §4 |
 | `Runtime error: Execution timed out` (even with an empty `calc`) | the **file is too large** to load | see §5 |
+| ``name `sz` is reserved for a generated import alias and cannot be used`` | Exness keeps some short names for itself; no list exists | rename it, and with it every other 1-3 letter name that LQ v3.8.9 (ran) does not use: `tools/indie_names.py`; `lq_lint.py` lists them |
+| `Something went wrong. Please try again` (no line number) | not explained by Exness; seen on v3.8.13, most likely too much code | retry once, then check the node count (§5); a small file that loads rules out the platform |
 | Dashboard shows one row at the bottom edge / runs off the right | a `Table` is pinned by its top-left corner whatever anchor is passed | see §4 |
 | Zones "missing" although the engine reports them | Pine transparency (4–7 % fill) is invisible on Exness | fill ≥ 0.12, border ≥ 0.6 (`zone_clear`) |
 | Prices printed with 5 decimals on an index | `info.price_precision` is not the display precision | cap decimals by price size (done in `calc`: `prec`) |
@@ -65,6 +67,9 @@ rebuild the compact file, and say which line changed. Do not hand-edit `_compact
   returns a non-NaN value on the event bar. A new one means: decorator at the end of the plot list, a value
   at the end of **both** returns in `calc` (the early one for non-closed bars and the final one).
 
+- A plot's width is fixed in its decorator. For a width setting, declare one `@plot.line` per width and give a value only
+  to the chosen one (VWAP, v3.8.12); colour can follow a param through `plot.Line(value, color=c)`.
+
 ## 4. Drawing rules
 
 - **Realtime rollback.** On every intrabar tick the chart is rolled back to its state at the start of the
@@ -89,15 +94,14 @@ rebuild the compact file, and say which line changed. Do not hand-edit `_compact
 
 ## 5. Size and time budgets
 
-- The paste file must stay under about **155 KB** (bytes / 1000): 155–156 KB files loaded, a 207 KB file
-  timed out even with `calc` returning immediately. Line count is not the measure.
-- `tools/mk_compact.py X.py` writes `X_compact.py`: comments dropped, 1-space indent, minimal spaces,
-  refused unless the AST is identical. It buys ~25 %. **The compact file is what the user pastes; the full
-  file is what gets edited.**
-- v3.8.11 compact is 149.0 KB — roughly 6 KB of headroom. A new module of v3.8.8–v3.8.10 size costs 4–13 KB
-  compact. Before adding one, find the room (`tools/mk_slim.py` removed dead code once; unused params and
-  write-only state are the usual candidates) or propose a second indicator file (the SMC port was split into
-  CORE + SIGNALS for this reason).
+- **Count code, not KB.** The load follows the number of AST nodes; `mk_compact.py` shrinks the bytes, not the code. Tried on
+  Exness: 44,740 nodes ran (LQ v3.8.9), 47,973 and 48,856 timed out (SMC P2, PROBE_B with an empty `calc`), 50,591 gave
+  "Something went wrong" (LQ v3.8.13, 154 KB compact). Keep a file at or below 44,740; `lq_lint.py` checks it.
+  The older "155 KB" rule was wrong: it came from files that were not minified.
+- `tools/mk_compact.py X.py` writes `X_compact.py` (comments dropped, 1-space indent, refused unless the AST is identical). The
+  user pastes the compact file, the full file is what gets edited.
+- Full file → split. A module that reads nothing from the engine becomes its own indicator
+  (`LQ_ICT_Unicorn_CRT_VWAP`, v1.0). It also gets its own budget of 100 drawing changes.
 - There is also a total execution-time budget. The engine's loops are bounded (zone lists, FVG lists, 500-bar
   range rescan only on a rescan); keep new loops bounded the same way and avoid per-bar work on history that
   only matters live.

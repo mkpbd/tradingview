@@ -11,6 +11,7 @@ usage:
   --rt    last N bars are played as realtime (dashboard + live refresh run every bar there)
   --set   parameter override for FILE (and for OTHER unless --set-b is given); names unknown to a file are ignored
   --set-b parameter override for OTHER only
+  --novol volume series = 0 (default: bar range in ticks, because the CSVs carry no volume)
   --show  print the last N signal / zone labels            --why   top N reasons the master machine dropped a setup
 
 Needs the shared mock + data of this project: SMC_Pattern/tools/mock and SMC_Pattern/tools/realdata/data
@@ -47,6 +48,7 @@ ap.add_argument('--set', action='append', default=[])
 ap.add_argument('--set-b', action='append', default=None)
 ap.add_argument('--compare')
 ap.add_argument('--show', type=int, default=0)
+ap.add_argument('--novol', action='store_true')
 ap.add_argument('--why', type=int, default=8)
 A = ap.parse_args()
 
@@ -237,6 +239,12 @@ def calc_on(self, fn, time_frame=None, lookahead=False, **kw):
     return s.outs
 
 
+class _Line:
+    def __init__(self, value, color=None, offset=0):
+        self.value, self.color, self.text = value, color, repr(color)
+
+
+indie._Plot.Line = _Line
 indie.param = _Param()
 indie.param_ref = param_ref
 indie.sec_context = sec_context
@@ -391,6 +399,7 @@ def run(path, data, tf, sets):
     m.Main.__init__(obj, **{a: CUR[a] for a in list(inspect.signature(m.Main.__init__).parameters)[1:]})
     kw = {a: CUR[a] for a in list(inspect.signature(m.Main.calc).parameters)[1:]}
     n, ch = len(data), obj.chart
+    obj.volume = indie.Series()          # the CSVs have no volume: bar range in ticks stands in for tick volume
     obj._vis = []
     outs, draws, worst = [], [], [0, -1, 0, -1]          # history max / bar, realtime max / bar
     obj._funnel, obj._why = Counter(), Counter()         # master machine: stages entered / why setups died
@@ -400,6 +409,7 @@ def run(path, data, tf, sets):
             sec.feed(ts, o, h, l, c)
         for s_, v in ((obj.time, ts), (obj.open, o), (obj.high, h), (obj.low, l), (obj.close, c)):
             s_.v.append(v)
+        obj.volume.v.append(0.0 if A.novol else max(1.0, round((h - l) / obj.info.tick_size)))
         obj.bar_index = i
         rt = i >= n - A.rt
         obj.is_realtime, obj.is_history = rt, not rt

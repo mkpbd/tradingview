@@ -15,6 +15,7 @@ verdict or row changes.
 | 11 | volatility window background | red |
 | 12–15 | Dual Trap: BUY candle, SELL candle, BUY structure, SELL structure | alert proxies |
 | 16–23 | HP S&D: 8 events (see `addons.md`) | style NONE, alert proxies |
+| 24–27 | VWAP, width 1 / 2 / 3 / 4 (v3.8.12) | only the chosen `vw_width` has values |
 
 Indie has no `alert()` call; a marker that is non-NaN on the event bar is the only alert hook.
 
@@ -32,7 +33,8 @@ Indie has no `alert()` call; a marker that is non-NaN on the event bar is the on
 | Dashed box `HTF 60 demand · fresh` / `· x2` | HTF FVG POI and how many times it was visited |
 | Dotted → solid → dashed sloped line | trendline: candidate → touched → broken |
 | Big label `BUY A SETUP 62` / `E … SL …` / `TP2 2.0R` + 5 lines | **main engine signal**: side, tier, source (`SETUP`, `SB`, `Zone 50%`, `TL sweep`), score; ladder = entry (blue), SL (red), TP1–TP3 (green) |
-| Purple box `UNICORN ▲` | ICT Unicorn zone |
+| Purple box `UNICORN ▲ 15m` (+ dashed breaker, dotted FVG, `✕ SSL`) | HTF ICT Unicorn zone |
+| Light-blue box + dashed line, `CRT ▲ 1h ✓target` | HTF CRT: candle-1 range, target |
 | Cyan / orange box + label `DT ▲ BUY B 3/5`, `✕` at the extreme | Dual Trap (`MS-DT` = structure trap, dashed box); first line gains `✓TP2`, `✓TP1 → BE`, `✗SL`, `timeout` |
 | Filled box + dashed mid line `HP▲ DEMAND Q5 · wait 50%`, label `▲ HP BUY STRONG Q5` | HP S&D zone and signal |
 

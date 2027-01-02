@@ -1,6 +1,6 @@
 ---
 name: smc-core-indie
-description: Working knowledge for analysing the "SMC / ICT Suite" CORE indicator for the Exness Terminal (Indie v5) - SMC_Pattern/SMC_vX.Y.Z_EXNESS_CORE.py (latest v8.5.11 = CORE-16) and its _compact paste file. Use this whenever the task touches that indicator - explaining its logic, a label, a zone caption or a panel row, answering why a UNICORN or ICT+ BUY/SELL did or did not print ("signal keno ashlo na"), reading a chart screenshot of it, measuring how often something happens or which step kills a setup, tuning a setting, reviewing or auditing the code, adding a feature or building a new version, or fixing an Exness error - and whenever the user mentions SMC indicator, SMC CORE, SMC v8.5.x, BOS / CHoCH / CISD / iBOS, OB / BRK / RCB / RJB / QM / KL zones, POOL / EQH / EQL / PDH / PWH levels, ICT Unicorn, ICT+, Reclaimed Block, hidden CHoCH, HTF bias gate, or "SMC analyze". Do not start by reading the 192 KB source - this skill has the map and a measuring script. For the Liquidity (LQ-SD-PA) indicator use lq-sd-pa-indie instead.
+description: Working knowledge for analysing the "SMC / ICT Suite" CORE indicator for the Exness Terminal (Indie v5) - SMC_Pattern/SMC_vX.Y.Z_EXNESS_CORE.py (latest v8.5.13 = CORE-18) and its _compact paste file. Use this whenever the task touches that indicator - explaining its logic, a label, a zone caption or a panel row, answering why a UNICORN or ICT+ BUY/SELL did or did not print ("signal keno ashlo na"), reading a chart screenshot of it, measuring how often something happens or which step kills a setup, tuning a setting, reviewing or auditing the code, adding a feature or building a new version, or fixing an Exness error - and whenever the user mentions SMC indicator, SMC CORE, SMC v8.5.x, BOS / CHoCH / CISD / iBOS, OB / BRK / RCB / RJB / QM / KL zones, POOL / EQH / EQL / PDH / PWH levels, ICT Unicorn, ICT+, Reclaimed Block, hidden CHoCH, HTF bias gate, or "SMC analyze". Do not start by reading the 192 KB source - this skill has the map and a measuring script. For the Liquidity (LQ-SD-PA) indicator use lq-sd-pa-indie instead.
 ---
 
 # SMC / ICT Suite CORE on Exness (Indie)
@@ -34,7 +34,9 @@ modules went to `SMC_v8.5.4_EXNESS_SIGNALS.py`** and were never carried into lat
 |---|---|
 | `SMC_Pattern/SMC_v8.5.9_EXNESS_CORE.py` | the version this skill describes: CORE-14, 3948 lines, 192 KB, 107 params, 11 plots |
 | `SMC_Pattern/SMC_v8.5.9_EXNESS_CORE_compact.py` | minified twin (140 KB) - **the file the user pastes**; generated, never edited |
-| `SMC_Pattern/SMC_v8.5.11_EXNESS_CORE.py` (+ `_compact`, 143 KB) | **latest**, CORE-16 = v8.5.10 with fixes (`CHANGELOG_v8.5.11_FIX_BN.md`, `tools/mk_fix_v8511.py`): same signals and drawings on defaults, 108 params, unused setup-engine code removed. Find functions by name, lines are ~270 lower than v8.5.10 |
+| `SMC_Pattern/SMC_v8.5.13_EXNESS_CORE.py` (+ `_compact`, 152 KB) | **latest**, CORE-18 = v8.5.12 + ICT+ CISD on closed HTF candles (`f_cdh`, `cd_add`, param `ix_cd_tf`), 114 params; positions are built through the helper `ap(t, p)`; `CHANGELOG_v8.5.13_CISD_HTF_BN.md`, `tools/mk_cisd_htf.py` |
+| `SMC_Pattern/SMC_v8.5.12_EXNESS_CORE.py` (+ `_compact`, 150 KB) | CORE-17 = v8.5.11 + new Rejection Block rule (`rj_new`, `rj_step`) and inducement line (`idm_hit`, `idm_paint`), 113 params; `CHANGELOG_v8.5.12_RJB_IDM_BN.md`, `tools/mk_rjb_idm.py`. Measured: cleaner boxes, no better forward result |
+| `SMC_Pattern/SMC_v8.5.11_EXNESS_CORE.py` (+ `_compact`, 143 KB) | CORE-16 = v8.5.10 with fixes (`CHANGELOG_v8.5.11_FIX_BN.md`, `tools/mk_fix_v8511.py`): same signals and drawings on defaults, 108 params, unused setup-engine code removed. Find functions by name, lines are ~270 lower than v8.5.10 |
 | `SMC_Pattern/SMC_v8.5.10_EXNESS_CORE.py` (+ `_compact`, 152 KB) | CORE-15 = v8.5.9 + PD array (premium / EQ / discount / OTE draw, panel matrix, PD filter for Unicorn / ICT+). Read `CHANGELOG_v8.5.10_PD_ARRAY_BN.md` before answering about it; line numbers below shift |
 | `SMC_Pattern/SMC_v8.5.4 … v8.5.7*.py` | older versions, untouched fallbacks. v8.5.4 CORE + SIGNALS is the only pair with M01–M74 |
 | `SMC_Pattern/tools/mk_*.py` | one patch script per feature (`mk_unicorn_htf.py` built v8.5.9 from v8.5.7), plus `mk_compact.py` |
@@ -125,7 +127,7 @@ for s in XAUUSD USTEC EURUSD; do python -X utf8 .claude/skills/smc-core-indie/sc
 Compare against the baselines below. Report findings as: rule / observed numbers / affected lines / risk.
 
 ### Add a feature / build a new version
-1. Read `../lq-sd-pa-indie/references/indie-exness.md` (size first: v8.5.11 compact is 143 KB; a
+1. Read `../lq-sd-pa-indie/references/indie-exness.md` (size first: v8.5.13 compact is 152 KB, ~3 KB of room; a
    207 KB single file timed out, 155 KB is known to run).
 2. Write `SMC_Pattern/tools/mk_<feature>.py`, run it, then verify in this order:
    ```
